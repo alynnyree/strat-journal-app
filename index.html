@@ -2212,7 +2212,7 @@ function archiveTx(stores, mode, body){
     try{ tx = mode === 'readwrite' ? db.transaction(stores, mode, { durability:'strict' }) : db.transaction(stores, mode); }
     catch(e){ try{ tx = db.transaction(stores, mode); }catch(e2){ db.close(); no(e2); return; } }
     tx.oncomplete = () => { db.close(); ok(out); };
-    tx.onerror = () => { db.close(); no(tx.error || new Error('the browser database refused the change')); };
+    tx.onerror = () => { db.close(); no(new Error('the change to the browser database did not complete' + (tx.error && tx.error.name ? ' (' + tx.error.name + ')' : ''))); };
     tx.onabort = () => { db.close(); no(tx.error || new Error('the change to the browser database did not complete')); };
     try{ out = body(tx); }catch(e){ try{ tx.abort(); }catch(e2){} }
   }));

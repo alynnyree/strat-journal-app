@@ -258,7 +258,10 @@ const { launch, serve } = require('./browser.js');
     await pauseAt(p, stage, 'strat_set_aside_extras');
     await startMove(p);
     const fired = await waitPaused(p, stage);
-    await p.reload(); await p.waitForTimeout(2000);
+    await p.reload();
+    // The resumed move waits Safari's settle times too: wait for its result.
+    for (let i = 0; i < 40; i++) { await p.waitForTimeout(250); const st = await state(p, 'strat_set_aside_extras'); if (!expectGone || (st && st.phase === 'removed')) break; }
+    await p.waitForTimeout(expectGone ? 0 : 2000);
     const item = await ls(p, 'strat_set_aside_extras');
     const v = await versions(p, 'strat_set_aside_extras');
     check(`F9 closed at ${stage}: the interruption happened`, fired);
