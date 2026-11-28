@@ -2152,6 +2152,408 @@ async function stepEFilePicked(input){
 }
 function stepEPutBack(){ return putBackJournal(null); }
 
+// ======================================================================
+// STORAGE MOVE, STAGE A (owner, 28 Nov 2026: "I accept the risk for both
+// copies" and "I authorize the storage move"; Plans v3-v6, auditor's
+// closing check of 28 Nov). Moves the two set-aside copies out of Safari's
+// small store into the browser database, unchanged:
+//   strat_set_aside_extras, then strat_before_may.
+// NOT moved: today's journal, and the retired strat_trades (Stage B, S2).
+// The trim is not changed. Nothing is deleted before a verified copy exists.
+//
+// THE ACCEPTED RISK (Plan v6 section 2, not resolved): a copy of the app
+// from 16 Sep-6 Oct takes no lock. If one were open, in the instant of a
+// removal it could write the same item, and Safari decides which lands
+// first. The recheck below narrows that; it cannot close it.
+//
+// How each item is moved (Plan v3 3.2):
+//   S1 read its exact text; S2 copy it into the archive (version record and
+//   state record in ONE transaction; only "complete" counts); S3 read it
+//   back in a new transaction and compare every character and the SHA-256;
+//   S4+S5 in ONE synchronous step: it must still equal that text, no other
+//   page may have written it, and the retired journal must hold no trade
+//   before 1 May -- then remove it; S6 settle, re-check the item and the
+//   archive copy; S7 record. Any failure stops that item with it in place.
+// Every decision after an interruption is made from the small store and
+// the archive's versions, never from a progress note (Plan v3 3.3).
+// ======================================================================
+const MOVE_DB = 'strat_journal_archive';
+const MOVE_ITEMS = ['strat_set_aside_extras', 'strat_before_may'];
+const BACKUP_KIND = 'strat-journal-setaside-backup-v1';
+let moveRunning = false;
+let moveBackupAt = null;          // a backup file was produced in this visit
+let moveLast = null;              // the last run's outcome, for Details
+let moveEvents = [];              // storage events seen during a run
+const moveHook = async (stage, ctx) => { try{ if(window.__moveHooks && window.__moveHooks[stage]) return await window.__moveHooks[stage](ctx); }catch(e){ throw e; } };
+const moveFault = name => !!(window.__moveFaults && window.__moveFaults[name]);
+const moveSettleMs = () => (typeof window.__moveSettleMs === 'number' ? window.__moveSettleMs : STEPE_SETTLE_MS);
+class MoveStop extends Error {}
+
+function archiveDb(){
+  return new Promise((ok, no) => {
+    if(moveFault('dbUnavailable')){ no(new Error('the browser database could not be opened')); return; }
+    let r;
+    try{ r = indexedDB.open(MOVE_DB, 1); }catch(e){ no(e); return; }
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if(!db.objectStoreNames.contains('versions')) db.createObjectStore('versions');
+      if(!db.objectStoreNames.contains('state')) db.createObjectStore('state');
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error || new Error('the browser database would not open'));
+    r.onblocked = () => no(new Error('the browser database is busy'));
+  });
+}
+// One transaction; resolves only on "complete". A request that succeeded in
+// a transaction that then aborts is NOT done.
+function archiveTx(stores, mode, body){
+  return archiveDb().then(db => new Promise((ok, no) => {
+    let tx, out;
+    try{ tx = mode === 'readwrite' ? db.transaction(stores, mode, { durability:'strict' }) : db.transaction(stores, mode); }
+    catch(e){ try{ tx = db.transaction(stores, mode); }catch(e2){ db.close(); no(e2); return; } }
+    tx.oncomplete = () => { db.close(); ok(out); };
+    tx.onerror = () => { db.close(); no(tx.error || new Error('the browser database refused the change')); };
+    tx.onabort = () => { db.close(); no(tx.error || new Error('the change to the browser database did not complete')); };
+    try{ out = body(tx); }catch(e){ try{ tx.abort(); }catch(e2){} }
+  }));
+}
+function reqValue(req, into, key){ req.onsuccess = () => { into[key] = req.result; }; }
+async function archiveVersions(name){
+  const got = {};
+  await archiveTx(['versions'], 'readonly', tx => {
+    const s = tx.objectStore('versions');
+    const keys = s.getAllKeys(), vals = s.getAll();
+    reqValue(keys, got, 'keys'); reqValue(vals, got, 'vals');
+  });
+  const out = [];
+  (got.vals || []).forEach((v, i) => { if(v && (!name || v.name === name)) out.push(Object.assign({ key: got.keys[i] }, v)); });
+  return out;
+}
+async function archiveState(name){
+  const got = {};
+  await archiveTx(['state'], 'readonly', tx => reqValue(tx.objectStore('state').get(name), got, 'v'));
+  return got.v || null;
+}
+async function archiveVersion(key){
+  const got = {};
+  await archiveTx(['versions'], 'readonly', tx => reqValue(tx.objectStore('versions').get(key), got, 'v'));
+  return got.v || null;
+}
+// The version record and the state record together, or neither.
+async function archiveWrite(version, state){
+  await archiveTx(state ? ['versions', 'state'] : ['versions'], 'readwrite', tx => {
+    if(version) tx.objectStore('versions').put(version, version.key);
+    if(state) tx.objectStore('state').put(state, state.name);
+    if(moveFault('abortAfterPut')) { window.__moveFaults.abortAfterPut = false; tx.abort(); }
+  });
+}
+// A text written to the archive and read back equal (S2+S3). Returns the key.
+async function archiveTextVerified(name, text, source, stateFirst){
+  const sha = await sha256Hex(text);
+  const key = name + ':' + sha;
+  let trades = null;
+  try{ const p = JSON.parse(text); trades = Array.isArray(p) ? p.length : null; }catch(e){}
+  const existing = await archiveVersion(key);
+  if(!(existing && existing.text === text && existing.verifiedAt)){
+    await archiveWrite({ key, name, text, sha256: sha, trades, source, copiedAt: new Date().toISOString(), verifiedAt: null },
+      stateFirst ? { name, phase:'copying', sha256: sha, at: new Date().toISOString() } : null);
+    await moveHook('S2', { name });
+    const back = await archiveVersion(key);
+    const backText = moveFault('readBackMismatch') ? (back && back.text) + ' ' : (back && back.text);
+    if(!back || backText !== text || (await sha256Hex(backText)) !== sha) throw new Error('the copy in the browser database did not read back identical');
+    await archiveWrite(Object.assign({}, back, { verifiedAt: new Date().toISOString() }),
+      stateFirst ? { name, phase:'copied', sha256: sha, at: new Date().toISOString() } : null);
+  } else if(stateFirst){
+    await archiveWrite(null, { name, phase:'copied', sha256: sha, at: new Date().toISOString() });
+  }
+  return { key, sha };
+}
+
+// The retired journal must hold no trade dated before 1 May (Plan v6
+// recheck). null = it could not be read, which also refuses.
+function retiredPreMayCount(){
+  let txt;
+  try{ txt = localStorage.getItem(JOURNAL_LEGACY_KEY); }catch(e){ return null; }
+  if(txt == null) return 0;
+  try{ const list = JSON.parse(txt); return Array.isArray(list) ? list.filter(beforeTheFloor).length : null; }catch(e){ return null; }
+}
+
+// Plan v3 3.3, as one decision from what is stored. Pure: the hashes are
+// worked out by the caller. versions: [{sha256, text, verifiedAt, okNow}]
+// where okNow = its text still hashes to its key.
+function moveDecision(item, itemSha, versions, state){
+  const verified = versions.filter(v => v.verifiedAt && v.okNow);
+  // Put back on purpose: no move is in progress for this item.
+  if(state && state.phase === 'put-back') return { action:'nothing' };
+  if(item != null){
+    const same = versions.find(v => v.sha256 === itemSha && v.text === item);
+    // Moved, and something has written it since: keep that text, leave it.
+    if(state && state.phase === 'removed') return { action:'reappeared' };
+    if(!same) return { action: verified.length ? 'newer-text' : 'start' };
+    if(!same.verifiedAt || !same.okNow) return { action:'verify-then-remove' };
+    return { action:'remove' };
+  }
+  if(!versions.length) return { action:'nothing' };
+  const named = state && versions.find(v => v.sha256 === state.sha256);
+  if(named && !named.okNow) return { action:'damaged' };
+  if(!named && !verified.length) return { action:'damaged' };
+  return { action: state && state.phase === 'removed' ? 'done' : 'record-removed' };
+}
+
+// S1-S7 for one item. Runs only inside withJournalToItself.
+async function moveOneItem(name){
+  const T0 = localStorage.getItem(name);                                   // S1
+  if(T0 == null) return { name, outcome:'not in the small store' };
+  let list; try{ list = JSON.parse(T0); }catch(e){ list = null; }
+  if(!Array.isArray(list)) return { name, outcome:'not moved: it is not a readable list' };
+  await moveHook('S1', { name });
+  const { sha } = await archiveTextVerified(name, T0, 'move', true);       // S2, S3
+  await moveHook('S3', { name });
+  // S4 + S5: one synchronous step, nothing awaited in between.
+  const now = localStorage.getItem(name);
+  const evented = moveEvents.some(e => e.key === name);
+  let refused = null;
+  if(now == null) refused = 'it was no longer in the small store';
+  else if(now !== T0 || evented) refused = 'another page wrote it during the move';
+  else {
+    const pre = retiredPreMayCount();
+    if(pre !== 0) refused = pre == null ? 'the journal kept from before 8 Oct could not be read' : `the journal kept from before 8 Oct holds ${pre} trade(s) from before 1 May`;
+  }
+  if(refused){
+    if(now != null && now !== T0) await archiveTextVerified(name, now, 'storage-event', false);
+    for(const e of moveEvents.filter(e => e.key === name && e.newValue != null)) await archiveTextVerified(name, e.newValue, 'storage-event', false);
+    return { name, outcome:'not moved: ' + refused };
+  }
+  if(moveFault('removeThrows')) throw new Error('the small store refused to remove it');
+  localStorage.removeItem(name);                                            // S5
+  await moveHook('S5', { name });
+  await stepESleep(moveSettleMs());                                         // S6
+  await moveHook('S6', { name });
+  const again = localStorage.getItem(name);
+  const v = await archiveVersion(name + ':' + sha);
+  if(!v || v.text !== T0 || (await sha256Hex(v.text)) !== sha){
+    // The archive copy is not trusted any more. Put the text back without
+    // overwriting anything that is there now.
+    const absent = localStorage.getItem(name) == null;
+    const target = absent ? name : name + '__recovered_' + Date.now();
+    localStorage.setItem(target, T0);
+    const ok = localStorage.getItem(target) === T0;
+    throw new MoveStop(`the copy of ${name} failed its check after removal; its text was written back to ${target}${ok ? '' : ' (and that write did not verify)'}. Every move stopped.`);
+  }
+  let note = '';
+  if(again != null){
+    await archiveTextVerified(name, again, 'reappeared', false);
+    note = ' (something wrote it again afterwards; that text is kept in the archive and left where it is)';
+  }
+  if(moveFault('stateWriteFails')) throw new Error('recording the outcome failed');
+  await archiveWrite(null, { name, phase:'removed', sha256: sha, at: new Date().toISOString() });   // S6 record
+  return { name, outcome: 'moved and verified' + note, sha };
+}
+
+function onMoveStorageEvent(e){ if(moveRunning && e && MOVE_ITEMS.includes(e.key)) moveEvents.push({ key: e.key, newValue: e.newValue, at: Date.now() }); }
+window.addEventListener('storage', onMoveStorageEvent);
+
+async function runStorageMove(names){
+  names = names || MOVE_ITEMS;
+  if(!Array.isArray(names) || names.some(n => !MOVE_ITEMS.includes(n))) return { ok:false, refused:true, reason:'Only the two set-aside copies can be moved. Nothing was changed.' };
+  if(!trimDone) return { ok:false, refused:true, reason:'The app is still starting. Nothing was changed.' };
+  if(moveRunning) return { ok:false, refused:true, reason:'A move is already running.' };
+  const result = await withJournalToItself(async () => {
+    moveRunning = true; moveEvents = [];
+    const items = [];
+    try{
+      for(const name of names){
+        try{ items.push(await moveOneItem(name)); }
+        catch(e){
+          items.push({ name, outcome: 'not moved: ' + ((e && e.message) || e) });
+          if(e instanceof MoveStop) break;
+        }
+      }
+    } finally { moveRunning = false; }
+    return { ok:true, items };
+  });
+  moveLast = Object.assign({ at: new Date().toISOString() }, result);
+  if(result && result.items) noteProblem('storageMove', result.items.map(i => `${i.name}: ${i.outcome}`).join(' · '));
+  else if(result && result.reason) noteProblem('storageMove', 'Not started: ' + result.reason);
+  try{ drawStorageWarning(); }catch(e){}
+  return result;
+}
+
+// After an interruption (next start): decide from what is stored; finish a
+// removal only inside withJournalToItself; never write an item back here.
+// True only if the archive already exists, so that a start-up with no move
+// ever run creates nothing. A browser that cannot say is treated as "yes".
+async function archiveExists(){
+  try{
+    if(!indexedDB.databases) return true;
+    return (await indexedDB.databases()).some(d => d && d.name === MOVE_DB);
+  }catch(e){ return true; }
+}
+async function resumeStorageMove(){
+  if(!(await archiveExists())) return { ok:true, nothing:true };
+  let states;
+  try{ states = await Promise.all(MOVE_ITEMS.map(archiveState)); }
+  catch(e){ return { ok:false, reason:'the browser database could not be read: ' + ((e && e.message) || e) }; }
+  if(!states.some(Boolean)) return { ok:true, nothing:true };
+  const toFinish = [], notes = [];
+  for(let i = 0; i < MOVE_ITEMS.length; i++){
+    const name = MOVE_ITEMS[i], state = states[i];
+    if(!state) continue;
+    const item = localStorage.getItem(name);
+    const versions = await archiveVersions(name);
+    for(const v of versions) v.okNow = (await sha256Hex(v.text || '')) === v.sha256;
+    const d = moveDecision(item, item == null ? null : await sha256Hex(item), versions, state);
+    if(d.action === 'record-removed'){
+      const keep = versions.find(v => v.sha256 === state.sha256 && v.okNow) || versions.find(v => v.verifiedAt && v.okNow);
+      await archiveWrite(null, { name, phase:'removed', sha256: keep.sha256, at: new Date().toISOString() });
+      notes.push(`${name}: moved (recorded now)`);
+    } else if(d.action === 'remove' || d.action === 'verify-then-remove' || d.action === 'start'){
+      toFinish.push(name);
+    } else if(d.action === 'newer-text' || d.action === 'reappeared'){
+      await archiveTextVerified(name, item, d.action === 'reappeared' ? 'reappeared' : 'storage-event', false);
+      notes.push(`${name}: a different text is in the small store; kept there and copied to the archive`);
+    } else if(d.action === 'damaged'){
+      notes.push(`${name}: NEEDS ATTENTION -- the archive copy failed its check and the item is not in the small store; use the backup file`);
+    }
+  }
+  let finished = null;
+  if(toFinish.length) finished = await runStorageMove(toFinish);
+  if(notes.length) noteProblem('storageMove', notes.join(' · '));
+  return { ok:true, notes, finished };
+}
+
+// ---- Dry run, backup, restore, put back (behind Details) -------------
+async function storageMoveDryRun(){
+  const rows = [];
+  for(const name of MOVE_ITEMS){
+    const text = localStorage.getItem(name);
+    if(text == null){ rows.push({ name, present:false }); continue; }
+    let list = null; try{ const p = JSON.parse(text); list = Array.isArray(p) ? p : null; }catch(e){}
+    rows.push({ name, present:true, chars: text.length, sha256: await sha256Hex(text), isList: !!list, trades: list ? list.length : null });
+  }
+  const pre = retiredPreMayCount();
+  let olderCopy = 'unknown';
+  try{
+    const r = readStepERecord();
+    const txt = localStorage.getItem(JOURNAL_LEGACY_KEY);
+    if(r.state === 'applied' && txt != null) olderCopy = (await journalFingerprint(JSON.parse(txt))) === r.rec.rFp ? 'none seen since 8 Oct' : 'the journal kept from before 8 Oct has CHANGED since';
+  }catch(e){ olderCopy = 'could not be checked'; }
+  return { rows, retiredPreMay: pre, olderCopy, frees: rows.reduce((n, r) => n + (r.present ? r.chars + r.name.length : 0), 0) };
+}
+async function makeSetAsideBackup(){
+  const names = [...MOVE_ITEMS, JOURNAL_LEGACY_KEY];
+  const items = [];
+  for(const name of names){
+    const text = localStorage.getItem(name);
+    items.push({ name, text, chars: text == null ? null : text.length, sha256: text == null ? null : await sha256Hex(text) });
+  }
+  const body = { kind: BACKUP_KIND, createdAt: new Date().toISOString(), items };
+  body.wholeSha256 = await sha256Hex(JSON.stringify(items));
+  return body;
+}
+async function checkSetAsideBackup(file){
+  if(!file || file.kind !== BACKUP_KIND || !Array.isArray(file.items)) return 'that is not a set-aside backup file';
+  if((await sha256Hex(JSON.stringify(file.items))) !== file.wholeSha256) return 'the file does not match its own check (it has been changed or damaged)';
+  for(const it of file.items){
+    if(it.text != null && ((await sha256Hex(it.text)) !== it.sha256 || it.text.length !== it.chars)) return `the copy of ${it.name} in the file does not match its check`;
+  }
+  return null;
+}
+// Writes only into items that are absent; otherwise to a recovered item.
+// Overwrites nothing.
+async function restoreFromSetAsideBackup(file){
+  const bad = await checkSetAsideBackup(file);
+  if(bad) return { ok:false, reason: bad + '. Nothing was written.' };
+  const done = [];
+  for(const it of file.items){
+    if(it.text == null) continue;
+    const now = localStorage.getItem(it.name);
+    if(now === it.text){ done.push(`${it.name}: already identical`); continue; }
+    const target = now == null ? it.name : it.name + '__recovered_' + Date.now();
+    try{ localStorage.setItem(target, it.text); }catch(e){ done.push(`${it.name}: not written (${(e && e.name) || 'no room'})`); continue; }
+    done.push(localStorage.getItem(target) === it.text ? `${it.name}: written to ${target}` : `${it.name}: written to ${target} but did not verify`);
+  }
+  noteProblem('storageMove', 'Put back from the backup file: ' + done.join(' · '));
+  return { ok:true, done };
+}
+// Put back from the archive: the version the move removed, only into an
+// absent item, never overwriting; the archive is left as it is.
+async function putSetAsideCopiesBack(){
+  return withJournalToItself(async () => {
+    const done = [];
+    for(const name of MOVE_ITEMS){
+      const state = await archiveState(name);
+      const versions = await archiveVersions(name);
+      const pick = (state && versions.find(v => v.sha256 === state.sha256)) || null;
+      if(!pick){ done.push(`${name}: nothing to put back`); continue; }
+      if((await sha256Hex(pick.text)) !== pick.sha256){ done.push(`${name}: the archive copy failed its check; use the backup file`); continue; }
+      if(localStorage.getItem(name) != null){ done.push(`${name}: not put back, because the small store already holds it (nothing overwritten)`); continue; }
+      try{ localStorage.setItem(name, pick.text); }catch(e){ done.push(`${name}: not put back (no room)`); continue; }
+      if(localStorage.getItem(name) === pick.text) await archiveWrite(null, { name, phase:'put-back', sha256: pick.sha256, at: new Date().toISOString() });
+      const others = versions.filter(v => v.sha256 !== pick.sha256).length;
+      done.push((localStorage.getItem(name) === pick.text ? `${name}: put back` : `${name}: put back but did not verify`) + (others ? ` (${others} other kept text(s) in the archive)` : ''));
+    }
+    noteProblem('storageMove', 'Put the set-aside copies back: ' + done.join(' · '));
+    return { ok:true, done };
+  });
+}
+
+function storageMoveLine(){
+  const p = readProblem('storageMove');
+  return 'storage move: ' + (p ? `${p.text} (${new Date(p.at).toLocaleString()})` : 'not run');
+}
+async function renderStorageMoveBox(message){
+  const box = document.getElementById('storageMoveBox');
+  if(!box) return;
+  let dry;
+  try{ dry = await storageMoveDryRun(); }catch(e){ dry = null; }
+  const kb = n => Math.round(n / 1024) + 'k';
+  const rows = dry ? dry.rows.map(r => r.present
+      ? `${r.name}: ${kb(r.chars)}, ${r.isList ? r.trades + ' trades' : 'NOT a readable list'}, check ${r.sha256.slice(0, 12)}`
+      : `${r.name}: not in the small store`).join('<br>') : 'could not be read';
+  box.innerHTML =
+    `<div style="font-weight:600; color:var(--text); margin-bottom:6px;">Storage move (test run: nothing is changed by looking)</div>`
+    + `<div style="margin-bottom:6px;">${rows}</div>`
+    + (dry ? `<div style="margin-bottom:6px;">would free ${kb(dry.frees)} · journal kept from before 8 Oct: ${dry.retiredPreMay == null ? 'could not be read' : dry.retiredPreMay + ' trade(s) before 1 May'} · older copy: ${escapeHtml(dry.olderCopy)}</div>` : '')
+    + (message ? `<div style="margin-bottom:8px; color:var(--text);">${escapeHtml(message)}</div>` : '')
+    + `<button class="secondary" onclick="storageMoveSaveBackup()" style="width:100%;">Save a copy of the set-aside items</button>`
+    + `<button class="secondary" onclick="storageMoveRun()" style="width:100%; margin-top:6px;"${moveBackupAt ? '' : ' disabled'}>Move the set-aside copies</button>`
+    + `<button class="secondary" onclick="storageMovePutBack()" style="width:100%; margin-top:6px;">Put the set-aside copies back</button>`
+    + `<input type="file" id="storageMoveFile" accept=".json,application/json" style="display:none" onchange="storageMoveFilePicked(this)">`
+    + `<button class="secondary" onclick="document.getElementById('storageMoveFile').click()" style="width:100%; margin-top:6px;">Put back from the backup file</button>`;
+}
+async function storageMoveSaveBackup(){
+  const body = await makeSetAsideBackup();
+  const blob = new Blob([JSON.stringify(body)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'strat-journal-set-aside-backup-' + body.createdAt.slice(0, 16).replace(/[:T]/g, '-') + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  moveBackupAt = Date.now();
+  renderStorageMoveBox('A copy was handed to your phone to save. Keep it until the move is finished. Then close every other Safari tab before moving.');
+}
+async function storageMoveRun(){
+  if(!moveBackupAt){ renderStorageMoveBox('Save a copy first.'); return; }
+  renderStorageMoveBox('Moving…');
+  const r = await runStorageMove();
+  renderStorageMoveBox(r.items ? r.items.map(i => `${i.name}: ${i.outcome}`).join(' · ') : r.reason);
+  renderDashboard();
+}
+async function storageMovePutBack(){
+  const r = await putSetAsideCopiesBack();
+  renderStorageMoveBox(r.done ? r.done.join(' · ') : r.reason);
+}
+async function storageMoveFilePicked(input){
+  const f = input && input.files && input.files[0];
+  if(!f) return;
+  input.value = '';
+  let parsed;
+  try{ parsed = JSON.parse(await f.text()); }catch(e){ renderStorageMoveBox('That file could not be read. Nothing was written.'); return; }
+  const r = await restoreFromSetAsideBackup(parsed);
+  renderStorageMoveBox(r.done ? r.done.join(' · ') : r.reason);
+}
+
 function showView(name){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+name).classList.add('active');
@@ -6491,6 +6893,8 @@ function toggleTechDetails(){
   el.style.display = opening ? 'block' : 'none';
   const se = document.getElementById('stepEBox');
   if(se){ se.style.display = opening ? 'block' : 'none'; if(opening) renderStepEBox(); }
+  const sm = document.getElementById('storageMoveBox');
+  if(sm){ sm.style.display = opening ? 'block' : 'none'; if(opening) renderStorageMoveBox().catch(()=>{}); }
   if(opening){
     refreshTechDetails();
     if(!techTimer) techTimer = setInterval(refreshTechDetails, 5000);
@@ -7132,7 +7536,8 @@ async function renderChecklist(){
        <span onclick="toggleTechDetails()" style="font-size:11px; color:var(--text-dim); text-decoration:underline; cursor:pointer;">Details (only if I ask for them)</span>
      </div>
      <div id="techDetails" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:10.5px; color:var(--text-dim); line-height:1.45; white-space:pre-wrap; word-break:break-word;">${escapeHtml(techText())}</div>
-     <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
+     <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>
+     <div id="storageMoveBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
 }
 
 // The technical text, for sending to me. Never on screen unless asked for.
@@ -7205,6 +7610,7 @@ function techText(){
     cp ? `read problem: ${cp.text} (${when(cp)})` : 'no read problem',
     sp ? `picture problem: ${sp.text} (${when(sp)})` : 'no picture problem',
     storageLine(),
+    storageMoveLine(),
     (() => {
       const tr = readProblem('trim');
       const w = e => e && e.at ? new Date(e.at).toLocaleString() : '—';
@@ -10240,6 +10646,9 @@ journalReady.then(() => startAutoPoll());
 journalReady.then(() => {
   try{ trimJournalToFloor(); }
   catch(e){ noteProblem('trim', 'The journal could not be trimmed to the last three months.'); }
+  // A storage move interrupted last time is finished (or reported) now,
+  // after the trim, from what is actually stored (storage move, Plan v3 3.3).
+  resumeStorageMove().catch(e => noteProblem('storageMove', 'Checking an earlier move did not finish: ' + ((e && e.message) || e)));
 
   // Every picture already sitting in his journal, moved across once. It has
   // its OWN attempt and its own catch: anything that must happen regardless
