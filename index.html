@@ -2345,8 +2345,14 @@ async function moveOneItem(name){
     await archiveTextVerified(name, again, 'reappeared', false);
     note = ' (something wrote it again afterwards; that text is kept in the archive and left where it is)';
   }
-  if(moveFault('stateWriteFails')) throw new Error('recording the outcome failed');
-  await archiveWrite(null, { name, phase:'removed', sha256: sha, at: new Date().toISOString() });   // S6 record
+  try{
+    if(moveFault('stateWriteFails')) throw new Error('recording the outcome failed');
+    await archiveWrite(null, { name, phase:'removed', sha256: sha, at: new Date().toISOString() });   // S6 record
+  }catch(e){
+    // Nothing is lost: the verified copy is in the archive. The next start
+    // sees "not in the small store + verified copy" and records it then.
+    return { name, outcome: 'moved and verified; the note saying so did not save and is written at the next start' + note, sha };
+  }
   return { name, outcome: 'moved and verified' + note, sha };
 }
 
