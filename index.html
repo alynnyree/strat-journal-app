@@ -7497,7 +7497,7 @@ async function renderChecklist(){
   const aligned  = all.filter(t=>t.ftfcConfirmed).length;
   const feed     = all.filter(t=>t.fees != null).length;
 
-  box.innerHTML = [
+  box.innerHTML = `<div id="schwabCheckLine" style="margin:0 0 12px; font-size:13px; line-height:1.45;"></div>` + [
     checkRow(priced === n ? 'done' : 'part',
       'What you paid and what you sold for', `${priced} of ${n}`,
       'Straight from Schwab. Checked against your own broker file — every fill matched.'),
@@ -7544,7 +7544,324 @@ async function renderChecklist(){
      <div id="techDetails" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:10.5px; color:var(--text-dim); line-height:1.45; white-space:pre-wrap; word-break:break-word;">${escapeHtml(techText())}</div>
      <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>
      <div id="storageMoveBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
+  // The daily Schwab check: the stored answer at once, a fresh one if it is
+  // more than six hours old.
+  drawSchwabCheckLine();
+  maybeRunSchwabCheck().then(drawSchwabCheckLine).catch(() => {});
 }
+
+// ===== THE DAILY SCHWAB CHECK =========================================
+// Owner, 30 Nov 2026 (the approved audit process, layer 2): "The app checks
+// his REAL journal against Schwab, every day". And: "I want to continue on
+// with the daily check of the journal against Schwab".
+//
+// The referee is the service's permanent, append-only copy of his Schwab
+// records (the broker ledger), with every amount EXACTLY as Schwab recorded
+// it. Nothing here recomputes a figure with the app's own formula: the money
+// compared is Schwab's own netAmount, added up.
+//
+// The rules, as approved:
+//  - every Schwab fill is counted across the WHOLE journal, however each
+//    trade got in (the live sync and the broker file cite the fill; a trade
+//    typed by hand is matched to a fill that is still free). A fill used for
+//    more contracts than it holds is a DUPLICATE;
+//  - a trade is MISSING only when Schwab holds both its purchase and its
+//    sale; a purchase not yet sold is STILL OPEN; one past its expiry with no
+//    sale is reported as expired, not missing;
+//  - if Schwab or the service cannot be reached the answer is "not checked",
+//    never "matches";
+//  - nothing after the moment the Schwab copy is known complete is judged:
+//    a newer trade is "too new to check", never "not at Schwab".
+// It READS the journal and writes nothing to it. Its result is kept in its
+// own small item, strat_schwab_check.
+const SCHWAB_CHECK_KEY = 'strat_schwab_check';
+const SCHWAB_CHECK_EVERY_MS = 6 * 3600 * 1000;
+const SCHWAB_CHECK_LOOKBACK_DAYS = 60;       // purchases before 1 May, for sales on or after it
+let schwabCheckRunning = null;
+
+const SC_NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Schwab writes "+0000"; some browsers only read "+00:00".
+const scMs = iso => Date.parse(String(iso || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+const scNyDate = ms => Number.isFinite(ms) ? SC_NY.format(new Date(ms)) : null;
+const scCents = x => Math.round(Number(x) * 100);
+const scOcc = s => String(s || '').trim().replace(/\s+/g, ' ');
+const scSameOcc = (a, b) => scOcc(a) === scOcc(b);
+function scExpiry(occ){
+  const m = String(occ || '').match(/(\d{2})(\d{2})(\d{2})[CP]\d{8}$/);
+  return m ? `20${m[1]}-${m[2]}-${m[3]}` : null;
+}
+const scMoney = c => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
+function scWhat(t){
+  return `${t.ticker || '?'} ${t.entryDate || '?'} ${t.entryTime || '--'}->${t.exitTime || '--'} ${t.optEntry}->${t.optExit} x${t.contracts || 1}`;
+}
+
+// Pure: the journal's trades and the ledger's fills in, the findings out.
+function compareJournalToSchwab(trades, ledger, opts = {}){
+  const floor = opts.floor || JOURNAL_FLOOR;
+  const today = opts.today || scNyDate(Date.now());
+  const coveredMs = scMs(ledger.coveredThrough);
+  const coveredDate = scNyDate(coveredMs);
+  const out = {
+    coveredThrough: ledger.coveredThrough || null, coveredDate, journalTrades: trades.length,
+    duplicates: [], missing: [], unexplainedSales: [], notAtSchwab: [], notTied: [], typedUnmatched: [],
+    stillOpen: [], expired: [], beforeJournal: 0, tooNew: 0, typedMatched: 0, oddRecords: [],
+    money: { compared: 0, differs: [], notCompared: 0, why: {} },
+    revisedIds: ledger.revisedIds || [], unreadable: (ledger.unreadable || []).length,
+  };
+  // 1. Every fill Schwab holds, with how many contracts it holds.
+  const cap = new Map(), byId = new Map(), csvSlots = new Map(), removed = new Map();
+  const fills = (ledger.fills || []).slice().sort((a, b) => (scMs(a.tradeDate) - scMs(b.tradeDate)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for(const f of fills){
+    const at = scMs(f.tradeDate);
+    if(Number.isFinite(coveredMs) && at > coveredMs) continue;
+    if(f.type !== 'TRADE'){
+      for(const l of f.legs || []) removed.set(scOcc(l.occ), (removed.get(scOcc(l.occ)) || 0) + Math.abs(Number(l.amount) || 0));
+      continue;
+    }
+    for(const l of f.legs || []){
+      const qty = Math.abs(Number(l.amount) || 0);
+      if(!qty) continue;
+      const isBuy = Number(l.amount) > 0;
+      const side = l.positionEffect === 'OPENING' ? 'open' : l.positionEffect === 'CLOSING' ? 'close' : null;
+      if(!side || (side === 'open') !== isBuy){
+        out.oddRecords.push(`${f.id} ${scOcc(l.occ)} ${l.positionEffect || 'no opening/closing'} ${isBuy ? 'buy' : 'sell'}`);
+        continue;
+      }
+      const key = f.id + '|' + scOcc(l.occ) + '|' + side;
+      let c = cap.get(key);
+      if(!c){
+        c = { key, id: String(f.id), occ: scOcc(l.occ), side, date: f.nyDate, at, held: 0, used: 0, trades: [],
+              price: l.price, singleLeg: (f.legs || []).length === 1, netAmount: f.netAmount };
+        cap.set(key, c);
+        if(!byId.has(c.id)) byId.set(c.id, []);
+        byId.get(c.id).push(c);
+      }
+      c.held += qty;
+      // The broker file names a fill by what its row says (date, contract,
+      // side, size, price) plus how many identical rows came before it that
+      // day; identical rows are interchangeable for counting.
+      const rowKey = [f.nyDate, l.occ, isBuy ? 'B' : 'S', qty, l.price].join('|');
+      if(!csvSlots.has(rowKey)) csvSlots.set(rowKey, []);
+      csvSlots.get(rowKey).push(key);
+    }
+  }
+  const resolve = (ref, side, occ) => {
+    if(ref == null || ref === '') return { none: true };
+    ref = String(ref);
+    if(ref.startsWith('csv|')){
+      const m = ref.match(/^csv\|(.*)\|#(\d+)$/);
+      const slot = m && (csvSlots.get(m[1]) || [])[Number(m[2]) - 1];
+      return slot ? { c: cap.get(slot) } : { file: true };
+    }
+    const list = (byId.get(ref) || []).filter(c => c.side === side && (!scOcc(occ) || c.occ === scOcc(occ)));
+    return list.length === 1 ? { c: list[0] } : list.length > 1 ? { ambiguous: true } : { gone: true };
+  };
+  const touched = new Map();          // occ -> Set of trades (for money)
+  const tainted = new Set();          // occs whose money cannot be compared
+  const isTooNew = t => {
+    const ms = t.optExit != null ? t.exitTimestamp : t.entryTimestamp;
+    if(Number.isFinite(Number(ms)) && ms != null) return !Number.isFinite(coveredMs) || Number(ms) > coveredMs;
+    const d = t.optExit != null ? (t.exitDate || t.entryDate) : t.entryDate;
+    return !coveredDate || !d || d >= coveredDate;
+  };
+  const use = (c, t, n) => {
+    c.used += n; c.trades.push(t.id);
+    if(!touched.has(c.occ)) touched.set(c.occ, new Set());
+    touched.get(c.occ).add(t);
+  };
+  const typed = [];
+  // 2. Every trade that names its fills: the live sync and the broker file.
+  for(const t of trades){
+    if(!t || typeof t !== 'object') continue;
+    const refs = Array.isArray(t.fills) ? t.fills : [];
+    if(!refs.some(x => x != null && x !== '')){ typed.push(t); continue; }
+    if(isTooNew(t)){ out.tooNew++; if(scOcc(t.occ)) tainted.add(scOcc(t.occ)); continue; }
+    const n = Number(t.contracts) || 1;
+    const sides = [['open', refs[0]]];
+    if(t.optExit != null) sides.push(['close', refs[1]]);
+    for(const [side, ref] of sides){
+      const r = resolve(ref, side, t.occ);
+      if(r.c){ use(r.c, t, n); continue; }
+      if(scOcc(t.occ)) tainted.add(scOcc(t.occ));
+      const item = { trade: scWhat(t), side, ref: ref == null ? null : String(ref) };
+      if(r.file) out.notTied.push(Object.assign(item, { why: 'read from your broker file; no Schwab record has that row' }));
+      else if(r.ambiguous) out.notTied.push(Object.assign(item, { why: 'the Schwab record holds more than one contract and the trade names none' }));
+      else if(r.none) out.notTied.push(Object.assign(item, { why: 'the trade names no Schwab fill for this side' }));
+      else out.notAtSchwab.push(Object.assign(item, { why: 'no Schwab record has this reference' }));
+    }
+  }
+  // 3. Trades typed by hand: each takes a fill that is still free, on the
+  // same day, same contract (or underlying and call/put), same price.
+  for(const t of typed){
+    if(isTooNew(t)){ out.tooNew++; continue; }
+    const n = Number(t.contracts) || 1;
+    const putCall = t.dir === 'Short' ? 'P' : 'C';
+    const free = (side, date, price) => [...cap.values()].find(c => c.side === side && c.date === date
+      && scCents(c.price) === scCents(price) && c.held - c.used >= n
+      && (scOcc(t.occ) ? c.occ === scOcc(t.occ) : (c.occ.split(' ')[0] === String(t.ticker || '').toUpperCase() && c.occ.slice(-9, -8) === putCall)));
+    const o = free('open', t.entryDate, t.optEntry);
+    const c = t.optExit != null ? free('close', t.exitDate || t.entryDate, t.optExit) : null;
+    if(o && (t.optExit == null || (c && c.occ === o.occ))){ use(o, t, n); if(c) use(c, t, n); out.typedMatched++; }
+    else { out.typedUnmatched.push({ trade: scWhat(t), why: 'typed by hand; no Schwab fill left for it' }); if(scOcc(t.occ)) tainted.add(scOcc(t.occ)); }
+  }
+  // 4. Duplicates: a fill used for more contracts than it holds.
+  for(const c of cap.values()) if(c.used > c.held){
+    out.duplicates.push({ fill: c.id, occ: c.occ, date: c.date, side: c.side === 'open' ? 'purchase' : 'sale', held: c.held, used: c.used, trades: c.trades.slice(0, 6) });
+    tainted.add(c.occ);
+  }
+  // 5. What Schwab holds that the journal does not: oldest purchase first
+  // (fifo-v1, the production pairing rule chosen 7 Oct 2026), per contract.
+  const occs = new Set([...cap.values()].map(c => c.occ));
+  for(const occ of occs){
+    const units = side => [...cap.values()].filter(c => c.occ === occ && c.side === side && c.held > c.used)
+      .sort((a, b) => a.at - b.at).map(c => ({ c, left: c.held - Math.max(c.used, 0) }));
+    const opens = units('open'), closes = units('close');
+    if(opens.length || closes.length) tainted.add(occ);
+    for(const s of closes){
+      while(s.left > 0){
+        const o = opens.find(x => x.left > 0 && x.c.at <= s.c.at);
+        if(!o){
+          if(s.c.date >= floor) out.unexplainedSales.push({ occ, date: s.c.date, contracts: s.left, fill: s.c.id });
+          s.left = 0; break;
+        }
+        const q = Math.min(o.left, s.left);
+        o.left -= q; s.left -= q;
+        if(s.c.date < floor || o.c.date < floor) out.beforeJournal += q;
+        else out.missing.push({ occ, bought: o.c.date, sold: s.c.date, contracts: q, buyFill: o.c.id, sellFill: s.c.id });
+      }
+    }
+    for(const o of opens) if(o.left > 0 && o.c.date >= floor){
+      const exp = scExpiry(occ);
+      if(exp && exp < today) out.expired.push({ occ, bought: o.c.date, contracts: o.left, expired: exp, schwabRemoved: removed.has(occ) });
+      else out.stillOpen.push({ occ, bought: o.c.date, contracts: o.left });
+    }
+  }
+  // 6. Money, to the cent, per contract: Schwab's own netAmount added up
+  // against the journal's after-fee profit, only where every fill on that
+  // contract is accounted for exactly once.
+  for(const [occ, set] of touched){
+    const caps = [...cap.values()].filter(c => c.occ === occ);
+    const ts = [...set];
+    const reason = tainted.has(occ) ? 'not every fill on it is accounted for exactly once'
+      : removed.has(occ) ? 'Schwab removed some of it without a sale'
+      : caps.some(c => c.date < floor) ? 'it began before the journal starts'
+      : caps.some(c => !c.singleLeg || c.netAmount == null) ? 'a Schwab record on it holds more than one contract line or no amount'
+      : ts.some(t => t.optExit == null) ? 'still open'
+      : ts.some(t => t.pnlNet == null) ? 'a trade on it has no after-fee figure yet'
+      : null;
+    if(reason){ out.money.notCompared++; out.money.why[reason] = (out.money.why[reason] || 0) + 1; continue; }
+    const ids = new Set(caps.map(c => c.id));
+    const schwab = [...ids].reduce((s, id) => s + scCents(caps.find(c => c.id === id).netAmount), 0);
+    const journal = ts.reduce((s, t) => s + scCents(t.pnlNet), 0);
+    out.money.compared++;
+    if(schwab !== journal) out.money.differs.push({ occ, schwab: scMoney(schwab), journal: scMoney(journal), trades: ts.length });
+  }
+  out.problems = out.duplicates.length + out.missing.length + out.unexplainedSales.length + out.notAtSchwab.length
+    + out.notTied.length + out.typedUnmatched.length + out.money.differs.length;
+  return out;
+}
+
+function schwabCheckLineFrom(r){
+  if(!r) return 'Schwab check: not checked yet';
+  if(!r.ok) return 'Schwab check: not checked — ' + r.why;
+  const x = r.result;
+  const stale = Number.isFinite(scMs(x.coveredThrough)) && r.at - scMs(x.coveredThrough) > 36 * 3600 * 1000
+    ? ` · Schwab copy last brought up to date ${x.coveredDate}` : '';
+  if(!x.problems){
+    return `Matches Schwab through ${x.coveredDate} · no duplicates`
+      + (x.stillOpen.length ? ` · ${x.stillOpen.length} still open` : '') + stale;
+  }
+  const sum = (l, k) => l.reduce((s, i) => s + (i[k] || 0), 0);
+  const parts = [];
+  if(x.duplicates.length) parts.push(`${x.duplicates.length} fill${x.duplicates.length === 1 ? '' : 's'} counted twice`);
+  if(x.missing.length) parts.push(`${sum(x.missing, 'contracts')} contract${sum(x.missing, 'contracts') === 1 ? '' : 's'} missing`);
+  if(x.notAtSchwab.length) parts.push(`${x.notAtSchwab.length} not found at Schwab`);
+  if(x.typedUnmatched.length) parts.push(`${x.typedUnmatched.length} typed trade${x.typedUnmatched.length === 1 ? '' : 's'} with no Schwab fill`);
+  if(x.notTied.length) parts.push(`${x.notTied.length} could not be tied to Schwab`);
+  if(x.unexplainedSales.length) parts.push(`${x.unexplainedSales.length} sale${x.unexplainedSales.length === 1 ? '' : 's'} not in the journal`);
+  if(x.money.differs.length) parts.push(`money differs on ${x.money.differs.length} contract${x.money.differs.length === 1 ? '' : 's'}`);
+  return `Does not match Schwab (through ${x.coveredDate}): ` + parts.join(' · ') + ' — see Details' + stale;
+}
+function readSchwabCheck(){
+  try{ return JSON.parse(localStorage.getItem(SCHWAB_CHECK_KEY) || 'null'); }catch(e){ return null; }
+}
+function schwabCheckDetailsText(){
+  const r = readSchwabCheck();
+  if(!r) return 'schwab check: not run yet';
+  const when = new Date(r.at).toLocaleString();
+  if(!r.ok) return `schwab check (${when}): not checked — ${r.why}`;
+  const x = r.result;
+  const list = (name, l, f) => l.length ? `\n  ${name}: ` + l.slice(0, 8).map(f).join(' | ') + (l.length > 8 ? ` | +${l.length - 8} more` : '') : '';
+  return `schwab check (${when}): covered through ${x.coveredThrough} · journal ${x.journalTrades} · problems ${x.problems}`
+    + ` · too new ${x.tooNew} · typed matched ${x.typedMatched} · before journal ${x.beforeJournal}`
+    + ` · money compared ${x.money.compared}, not compared ${x.money.notCompared}`
+    + (Object.keys(x.money.why).length ? ' (' + Object.entries(x.money.why).map(([k, v]) => `${v}: ${k}`).join('; ') + ')' : '')
+    + (x.revisedIds.length ? ` · Schwab changed ${x.revisedIds.length} record(s) after sending them: ${x.revisedIds.slice(0, 5).join(', ')}` : '')
+    + (x.unreadable ? ` · ${x.unreadable} unreadable ledger entr${x.unreadable === 1 ? 'y' : 'ies'}` : '')
+    + (x.oddRecords.length ? ` · odd records: ${x.oddRecords.slice(0, 3).join(', ')}` : '')
+    + list('counted twice', x.duplicates, d => `${d.occ} ${d.date} ${d.side} fill ${d.fill} holds ${d.held}, used ${d.used} by ${d.trades.join(',')}`)
+    + list('missing', x.missing, m => `${m.occ} bought ${m.bought} sold ${m.sold} x${m.contracts} (fills ${m.buyFill}/${m.sellFill})`)
+    + list('not found at Schwab', x.notAtSchwab, m => `${m.trade} ${m.side} ref ${m.ref}`)
+    + list('not tied', x.notTied, m => `${m.trade} ${m.side} ref ${m.ref} (${m.why})`)
+    + list('typed, no fill', x.typedUnmatched, m => m.trade)
+    + list('sale not in the journal (no free purchase for it)', x.unexplainedSales, m => `${m.occ} ${m.date} x${m.contracts} fill ${m.fill}`)
+    + list('money differs', x.money.differs, m => `${m.occ} Schwab ${m.schwab} journal ${m.journal} (${m.trades} trades)`)
+    + list('still open', x.stillOpen, m => `${m.occ} bought ${m.bought} x${m.contracts}`)
+    + list('expired with no sale', x.expired, m => `${m.occ} bought ${m.bought} x${m.contracts} expired ${m.expired}${m.schwabRemoved ? ' (Schwab removed it)' : ''}`);
+}
+function drawSchwabCheckLine(){
+  const el = document.getElementById('schwabCheckLine');
+  if(!el) return;
+  const r = readSchwabCheck() || schwabCheckLast;
+  el.textContent = schwabCheckLineFrom(r);
+  el.style.color = !r || !r.ok ? 'var(--gold)' : r.result.problems ? 'var(--bear)' : 'var(--bull)';
+}
+let schwabCheckLast = null;
+function keepSchwabCheck(r){
+  schwabCheckLast = r;
+  // Its own small item; never the journal. If there is no room, the answer
+  // is still shown for this visit.
+  try{ localStorage.setItem(SCHWAB_CHECK_KEY, JSON.stringify(r)); }catch(e){}
+  drawSchwabCheckLine();
+  return r;
+}
+
+async function runSchwabCheck(){
+  if(schwabCheckRunning) return schwabCheckRunning;
+  schwabCheckRunning = (async () => {
+    const at = Date.now();
+    const not = why => keepSchwabCheck({ at, ok: false, why });
+    const url = backendUrl();
+    if(!url) return not('no service is connected');
+    const k = journalKey();
+    if(!k) return not('the journal is not open yet');
+    let trades;
+    try{ trades = JSON.parse(localStorage.getItem(k) || '[]'); if(!Array.isArray(trades)) throw new Error('not a list'); }
+    catch(e){ return not('the journal on this phone could not be read'); }
+    const from = new Date(Date.parse(JOURNAL_FLOOR + 'T12:00:00Z') - SCHWAB_CHECK_LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10);
+    let res, body;
+    try{ res = await fetch(url + '/api/ledger/option-fills?from=' + encodeURIComponent(from)); }
+    catch(e){ return not('could not reach the service (' + ((e && e.message) || e) + ')'); }
+    if(res.status === 401 || res.status === 403) return not('the service refused the app key');
+    if(res.status === 404) return not('the service is an older build that does not hand out its Schwab copy');
+    try{ body = await res.json(); }catch(e){ return not(`the service answered ${res.status} with nothing readable`); }
+    if(!res.ok || body.error) return not('the service could not read its Schwab copy' + (body && body.error ? ': ' + body.error : ` (${res.status})`));
+    if(!body.coveredThrough) return not('the service\'s Schwab copy has never been completed');
+    let result;
+    try{ result = compareJournalToSchwab(trades, body); }
+    catch(e){ return not('the comparison itself failed: ' + ((e && e.message) || e)); }
+    return keepSchwabCheck({ at, ok: true, result, automatic: body.automatic || null });
+  })().finally(() => { schwabCheckRunning = null; });
+  return schwabCheckRunning;
+}
+function maybeRunSchwabCheck(){
+  const r = readSchwabCheck() || schwabCheckLast;
+  if(r && Date.now() - r.at < SCHWAB_CHECK_EVERY_MS) return Promise.resolve(r);
+  return runSchwabCheck();
+}
+// Once a day at least: whenever the app opens and the last answer is more
+// than six hours old.
+journalReady.then(() => setTimeout(() => { maybeRunSchwabCheck().catch(() => {}); }, 8000));
 
 // The technical text, for sending to me. Never on screen unless asked for.
 function techText(){
@@ -7610,6 +7927,7 @@ function techText(){
     !techNotes.checked ? '' : `server ftfc rule v${srv.ftfcRuleVersion ?? 'unknown (older build)'}${
       srv.ftfcRuleVersion === FTFC_RULE_VERSION ? ' (matches)' : ' — DOES NOT MATCH app v' + FTFC_RULE_VERSION}`,
     unpairedLine(),
+    schwabCheckDetailsText(),
     `last rebuild ask: ${when(ask)}${ask && ask.forced ? ' (forced)' : ''}`,
     dec ? `rebuild declined: ${dec.text} (${when(dec)})` : 'rebuild not declined',
     rp ? `rebuild problem: ${rp.text} (${when(rp)})` : 'no rebuild problem',
