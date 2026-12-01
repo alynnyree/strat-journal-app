@@ -208,6 +208,26 @@ function trade(o, f1, f2, extra = {}) {
     check('R9 an answer more than six hours old is checked again', asked.length === 1);
     await ctx.close();
   }
+  {
+    // The retry fix (owner, 30 Nov 2026): "not checked" is tried again after
+    // ten minutes; a good answer is still kept for six hours.
+    let up = false;
+    const answer = () => up ? { status: 200, body: ledger([b1, s1]) } : 'abort';
+    const { p, ctx, asked } = await open({ trades: J, answer, seedCheck: { at: Date.now() - 9 * 60000, ok: false, why: 'could not reach the service (Load failed)' } });
+    await p.waitForTimeout(9500);
+    check('R14 a "not checked" answer 9 minutes old is not asked again yet', asked.length === 0, asked.length);
+    await p.evaluate(() => { const r = JSON.parse(localStorage.getItem('strat_schwab_check')); r.at = Date.now() - 11 * 60000; localStorage.setItem('strat_schwab_check', JSON.stringify(r)); });
+    up = true;
+    await p.evaluate(() => showView('checklist'));
+    await p.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('strat_schwab_check')).ok; } catch (e) { return false; } }, null, { timeout: 15000 });
+    check('R15 after 10 minutes it is asked again, and the line recovers to "Matches"', asked.length === 1);
+    await p.waitForTimeout(400);
+    check('R15 the line shows the new answer', /^Matches Schwab/.test(await p.$eval('#schwabCheckLine', e => e.textContent)));
+    await p.evaluate(() => { const r = JSON.parse(localStorage.getItem('strat_schwab_check')); r.at = Date.now() - 3 * 3600000; localStorage.setItem('strat_schwab_check', JSON.stringify(r)); });
+    await p.evaluate(() => maybeRunSchwabCheck());
+    check('R16 a good answer 3 hours old is still kept (six hours)', asked.length === 1, asked.length);
+    await ctx.close();
+  }
   const failures = [
     ['could not reach the service', () => 'abort'],
     ['refused the app key', () => ({ status: 401, body: { error: 'wrong key' } })],

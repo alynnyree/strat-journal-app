@@ -7854,9 +7854,15 @@ async function runSchwabCheck(){
   })().finally(() => { schwabCheckRunning = null; });
   return schwabCheckRunning;
 }
+// A "not checked" answer is tried again after ten minutes, not six hours
+// (owner, 30 Nov 2026: "I authorize the retry fix"): a phone that was
+// offline, or a service restarting, is usually back in minutes, and the line
+// must not sit on "not checked" for the rest of the day.
+const SCHWAB_CHECK_RETRY_MS = 10 * 60 * 1000;
 function maybeRunSchwabCheck(){
   const r = readSchwabCheck() || schwabCheckLast;
-  if(r && Date.now() - r.at < SCHWAB_CHECK_EVERY_MS) return Promise.resolve(r);
+  const wait = r && r.ok ? SCHWAB_CHECK_EVERY_MS : SCHWAB_CHECK_RETRY_MS;
+  if(r && Date.now() - r.at < wait) return Promise.resolve(r);
   return runSchwabCheck();
 }
 // Once a day at least: whenever the app opens and the last answer is more
