@@ -193,6 +193,15 @@ function trade(o, f1, f2, extra = {}) {
     check('P24 Details: paid, sold, "time not given", Schwab\'s amounts and the result', /SPY 260518P00736000 2026-05-18 x1: paid 0\.42 at 10:12, sold 0\.55 \(time not given\) · Schwab's own amounts -\$42\.66 and \$54\.34 = \$11\.68 after fees/.test(det), det.match(/missing, Schwab.*/));
     check('P25 the test run shows the exact trade that would be added, sale time "not known"',
       /TEST RUN -- the trades that would be added \(nothing is written\): ticker SPY · dir Short · occ SPY   260518P00736000 · entryDate 2026-05-18 · entryTime 10:12 · exitDate 2026-05-18 · exitTime not known · optEntry 0\.42 · optExit 0\.55 · contracts 1 · pnlDollar 13 · entryFees 0\.66 · exitFees 0\.66 · fees 1\.32 · pnlNet 11\.68 · winLoss Win · fills 119391364700\/119391364748/.test(det), det.match(/TEST RUN.*/));
+    // A record Schwab changed after sending it: Details says WHAT changed.
+    const revs = [{ id: '1001', fields: [{ path: 'status', was: 'VALID', wasPresent: true, now: 'CANCELED', nowPresent: true }, { path: 'netAmount', was: -42.66, wasPresent: true, now: null, nowPresent: false }], more: 0 },
+      { id: '1002', fields: null, why: 'the changed copy could not be read' }];
+    r = await compare(p, T, ledger(L, { revisedIds: ['1001', '1002'], revisions: revs }));
+    const detR = await p.evaluate(x => { localStorage.setItem('strat_schwab_check', JSON.stringify({ at: Date.now(), ok: true, result: x })); return schwabCheckDetailsText(); }, r);
+    check('P29 Details lists what Schwab changed, field by field, absent shown as absent', /what Schwab changed \(the check keeps using the first copy\): 1001: status "VALID" -> "CANCELED"; netAmount -42\.66 -> \(absent\) \| 1002: the changed copy could not be read/.test(detR), detR.match(/what Schwab changed.*/));
+    r = await compare(p, T, ledger(L, { revisedIds: ['1001'] }));
+    const detO = await p.evaluate(x => { localStorage.setItem('strat_schwab_check', JSON.stringify({ at: Date.now(), ok: true, result: x })); return schwabCheckDetailsText(); }, r);
+    check('P30 an older service that does not say what changed: "not told", never "nothing changed"', /what Schwab changed: not told \(the service is older than this app\)/.test(detO), detO.match(/what Schwab changed.*/));
     const ms2 = fill({ id: 119391364749, at: '2026-05-18T13:00:00+0000', buy: false, price: 0.55, occ: 'SPY   260518P00736000' });
     r = await compare(p, T, ledger(L.concat([mb, ms2])));
     check('P26 a sale before its purchase that is NOT at midnight is still not paired by this rule', r.midnightMissing.length === 0 && r.unexplainedSales.length === 1, r);

@@ -8312,6 +8312,7 @@ function compareJournalToSchwab(trades, ledger, opts = {}){
     stillOpen: [], expired: [], beforeJournal: 0, tooNew: 0, typedMatched: 0, oddRecords: [], midnightMissing: [],
     money: { compared: 0, differs: [], notCompared: 0, why: {} },
     revisedIds: ledger.revisedIds || [], unreadable: (ledger.unreadable || []).length,
+    revisions: Array.isArray(ledger.revisions) ? ledger.revisions : null,
   };
   // 1. Every fill Schwab holds, with how many contracts it holds.
   const cap = new Map(), byId = new Map(), csvSlots = new Map(), removed = new Map();
@@ -8642,6 +8643,9 @@ function schwabCheckDetailsText(){
     + ` · money compared ${x.money.compared}, not compared ${x.money.notCompared}`
     + (Object.keys(x.money.why).length ? ' (' + Object.entries(x.money.why).map(([k, v]) => `${v}: ${k}`).join('; ') + ')' : '')
     + (x.revisedIds.length ? ` · Schwab changed ${x.revisedIds.length} record(s) after sending them: ${x.revisedIds.slice(0, 5).join(', ')}` : '')
+    + (x.revisedIds.length ? (x.revisions == null ? '\n  what Schwab changed: not told (the service is older than this app)'
+        : list('what Schwab changed (the check keeps using the first copy)', x.revisions, v => v.fields == null ? `${v.id}: ${v.why || 'no reason given'}`
+          : `${v.id}: ` + (v.fields.length ? v.fields.map(f => `${f.path} ${f.wasPresent === false ? '(absent)' : JSON.stringify(f.was)} -> ${f.nowPresent === false ? '(absent)' : JSON.stringify(f.now)}`).join('; ') : 'no field differs') + (v.more ? ` +${v.more} more` : ''))) : '')
     + (x.unreadable ? ` · ${x.unreadable} unreadable ledger entr${x.unreadable === 1 ? 'y' : 'ies'}` : '')
     + (x.oddRecords.length ? ` · odd records: ${x.oddRecords.slice(0, 3).join(', ')}` : '')
     + list('counted twice', x.duplicates, d => `${d.occ} ${d.date} ${d.side} fill ${d.fill} holds ${d.held}, used ${d.used} by ${d.trades.join(',')}`)
