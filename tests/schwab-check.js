@@ -231,7 +231,7 @@ function trade(o, f1, f2, extra = {}) {
     await p.evaluate(() => showView('checklist'));
     await p.waitForTimeout(800);
     const line = await p.$eval('#schwabCheckLine', e => ({ t: e.textContent, c: e.style.color }));
-    check('R4 one line on the Checks page: "Matches Schwab through 2026-11-30 · no duplicates", in green', line.t === 'Matches Schwab through 2026-11-30 · no duplicates' && /bull/.test(line.c), line);
+    check('R4 one line on the Checks page: "Matches Schwab through 2026-11-30 · no duplicates · every change logged", in green', line.t === 'Matches Schwab through 2026-11-30 · no duplicates · every change logged' && /bull/.test(line.c), line);
     check('R5 in plain words', !BANNED.test(line.t));
     check('R6 not asked again within six hours (the Checks page used the stored answer)', asked.length === 1, asked.length);
     const det = await p.evaluate(() => techText());
@@ -302,7 +302,20 @@ function trade(o, f1, f2, extra = {}) {
     const { p, ctx } = await open({ trades: J, answer: () => ({ status: 200, body: ledger([b1, s1], { coveredThrough: '2026-11-20T15:00:00.000Z' }) }) });
     const r = await p.evaluate(() => runSchwabCheck());
     const t = await p.evaluate(x => schwabCheckLineFrom(x), r);
-    check('R13 a Schwab copy days old: the line says how far it reaches', /^Matches Schwab through 2026-11-20 · no duplicates · Schwab copy last brought up to date 2026-11-20$/.test(t), t);
+    check('R13 a Schwab copy days old: the line says how far it reaches', /^Matches Schwab through 2026-11-20 · no duplicates · every change logged · Schwab copy last brought up to date 2026-11-20$/.test(t), t);
+    // The change-log part is said only when true.
+    const waiting = await p.evaluate(x => { localStorage.setItem('strat_change_outbox', JSON.stringify([{ id: 'a' }, { id: 'b' }])); return schwabCheckLineFrom(x); }, r);
+    check('R14 two changes still on the phone: "2 changes not logged yet", never "every change logged"', /· no duplicates · 2 changes not logged yet ·/.test(waiting) && !/every change logged/.test(waiting), waiting);
+    const lost = await p.evaluate(x => {
+      localStorage.setItem('strat_change_outbox', '[]');
+      const real = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = (k, v) => { if (k === 'strat_change_outbox') throw new DOMException('full', 'QuotaExceededError'); return real(k, v); };
+      queueChangeLog([{ id: 'x' }]);                       // the phone has no room: this change is lost
+      localStorage.setItem = real;
+      noteProblem('changeLog', 'could not reach the service to record 0 change(s)');   // a later, different problem
+      return { line: schwabCheckLineFrom(x), det: changeLogLine() };
+    }, r);
+    check('R15 a change once lost is never followed by "every change logged", even after a later problem', /some changes could not be logged — see Details/.test(lost.line) && !/every change logged/.test(lost.line) && /1 never reached the log/.test(lost.det), lost);
     await ctx.close();
   }
 

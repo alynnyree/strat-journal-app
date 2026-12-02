@@ -56,13 +56,14 @@ global.localStorage = {
 // which these functions now call; they are taken from the page as well, with
 // the page's own constants (read out of the page, not retyped here). No
 // update record exists in this check, so the journal is "strat_trades".
-for (const c of ['JOURNAL_LEGACY_KEY', 'STEPE_RECORD_KEY', 'STEPE_ITEM', 'RECOVERY_TEXT']) {
+for (const c of ['JOURNAL_LEGACY_KEY', 'STEPE_RECORD_KEY', 'STEPE_ITEM', 'RECOVERY_TEXT', 'CHANGE_LOG_LOST']) {
   const m = new RegExp('const ' + c + ' = ([^;]+);').exec(page);
   global[c] = eval(m[1]);
 }
 global.journalWritesBlocked = null;
 global.stepEState = { phase: 'none' };   // what a copy with no update record settles on
-for (const n of ['storageKeys', 'readStepERecord', 'journalKey', 'journalRecoveryReason', 'journalNotWritable', 'loadTrades', 'saveTrades', 'noteProblem', 'applyReconcilePlan']) eval(grab(n));
+global.changeLogLostUnrecorded = false;  // the page's own flag (a lost change the phone could not even count)
+for (const n of ['storageKeys', 'readStepERecord', 'journalKey', 'journalRecoveryReason', 'journalNotWritable', 'loadTrades', 'saveTrades', 'noteProblem', 'noteChangeLogLost', 'applyReconcilePlan']) eval(grab(n));
 
 // A journal with one real trade and one duplicate of it, plus chart bars
 // on both so the copy has something worth not keeping.
