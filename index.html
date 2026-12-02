@@ -8585,6 +8585,39 @@ async function missingTradesTap(which){
   renderMissingTradesBox(said);
   return r;
 }
+// THE TWO TRADES HE AUTHORIZED, ADDED WITHOUT A TAP (owner, 2 Dec 2026: "I
+// authorize adding the 2 missing trades", then: "You are supposed to be
+// running through completing the rest of the app yourself"). Only these two
+// fill pairs -- his words covered these two trades and nothing else; any
+// future midnight-dated sale still needs his words and his tap. Once only:
+// after they have been added, a later removal is never undone by this.
+// Kept as fingerprints (SHA-256 of "purchase fill+sale fill"), so his Schwab
+// record numbers are not written into this public project.
+const AUTHORIZED_MIDNIGHT_PAIRS = new Set(['243604b01046657c4b4344d1949bea4340c91a72c72c39a6ae64e86660ce5508', 'd0b8a1f4a9f40ec082bf418cb815053c65c4af870ba98b74cbff296491f163cb']);
+const MIDNIGHT_AUTO_KEY = 'strat_midnight_auto_added';
+async function autoAddAuthorizedMidnightTrades(){
+  try{ if(localStorage.getItem(MIDNIGHT_AUTO_KEY)) return { ok: true, skipped: 'already done once' }; }catch(e){ return { ok: false, reason: 'could not read whether it was done' }; }
+  const plan = missingTradesToAdd();
+  if(plan.reason) return { ok: false, reason: plan.reason };
+  const mine = [];
+  try{
+    for(const i of plan.items){ if(i && i.m && AUTHORIZED_MIDNIGHT_PAIRS.has(await sha256Hex(i.m.buyFill + '+' + i.m.sellFill))) mine.push(i); }
+  }catch(e){ return { ok: false, reason: 'could not work out which trades were authorized' }; }
+  const adding = mine.filter(i => i.trade).map(i => i.trade);
+  const already = mine.filter(i => i.skip === 'already in your journal').length;
+  if(!adding.length){
+    if(already === AUTHORIZED_MIDNIGHT_PAIRS.size){ try{ localStorage.setItem(MIDNIGHT_AUTO_KEY, JSON.stringify({ at: new Date().toISOString(), added: 0, note: 'both were already in the journal' })); }catch(e){} }
+    return { ok: true, added: 0 };
+  }
+  const r = commitTradeChanges([], adding);
+  noteProblem('missingTrades', r.ok ? `added automatically (his words of 2 Dec): ${adding.map(t => t.id).join(', ')}` : 'not added automatically: ' + (r.reason || 'the save was refused'));
+  if(r.ok){
+    try{ localStorage.setItem(MIDNIGHT_AUTO_KEY, JSON.stringify({ at: new Date().toISOString(), added: r.added, ids: adding.map(t => t.id) })); }catch(e){}
+    try{ await runSchwabCheck(); drawSchwabCheckLine(); }catch(e){}
+    try{ renderJournal(); fxRenderHome(); }catch(e){}
+  }
+  return r;
+}
 function renderMissingTradesBox(message){
   const box = document.getElementById('missingTradesBox');
   if(!box) return;
@@ -8716,7 +8749,9 @@ function maybeRunSchwabCheck(){
 }
 // Once a day at least: whenever the app opens and the last answer is more
 // than six hours old.
-journalReady.then(() => setTimeout(() => { maybeRunSchwabCheck().catch(() => {}); }, 8000));
+journalReady.then(() => setTimeout(() => {
+  maybeRunSchwabCheck().then(() => autoAddAuthorizedMidnightTrades()).catch(() => {});
+}, 8000));
 
 // The technical text, for sending to me. Never on screen unless asked for.
 function techText(){
