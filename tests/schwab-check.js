@@ -13,6 +13,10 @@
 const { launch, serve } = require('./browser.js');
 
 const COVERED = '2026-11-30T15:00:00.000Z';
+// The page's clock is held at this moment, so the checks never depend on the
+// day they happen to run (written on 30 Nov, they failed on 2 Dec when the
+// app correctly began saying the Schwab copy was two days old).
+const FIXED = Date.parse('2026-11-30T16:00:00.000Z');
 let nextId = 300000000000;
 // One Schwab TRADE record as the service hands it over (Schwab's own values).
 function fill({ id, at, buy, qty = 1, price, occ = 'IWM   261118C00275000', fee = 0.66, type = 'TRADE', open }) {
@@ -66,6 +70,7 @@ function trade(o, f1, f2, extra = {}) {
       if (u.pathname.startsWith('/api/trades/pending')) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"pending":[]}' });
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
     });
+    await p.clock.setFixedTime(FIXED);
     await p.goto(site.base + '/manifest.json');
     await p.evaluate(({ trades, seedCheck }) => {
       localStorage.clear();
@@ -228,7 +233,7 @@ function trade(o, f1, f2, extra = {}) {
   }
   {
     // An answer older than six hours is replaced when the app opens.
-    const { p, ctx, asked } = await open({ trades: J, answer: () => ({ status: 200, body: ledger([b1, s1]) }), seedCheck: { at: Date.now() - 7 * 3600000, ok: false, why: 'old' } });
+    const { p, ctx, asked } = await open({ trades: J, answer: () => ({ status: 200, body: ledger([b1, s1]) }), seedCheck: { at: FIXED - 7 * 3600000, ok: false, why: 'old' } });
     await p.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('strat_schwab_check')).ok; } catch (e) { return false; } }, null, { timeout: 20000 });
     check('R9 an answer more than six hours old is checked again', asked.length === 1);
     await ctx.close();
@@ -238,7 +243,7 @@ function trade(o, f1, f2, extra = {}) {
     // ten minutes; a good answer is still kept for six hours.
     let up = false;
     const answer = () => up ? { status: 200, body: ledger([b1, s1]) } : 'abort';
-    const { p, ctx, asked } = await open({ trades: J, answer, seedCheck: { at: Date.now() - 9 * 60000, ok: false, why: 'could not reach the service (Load failed)' } });
+    const { p, ctx, asked } = await open({ trades: J, answer, seedCheck: { at: FIXED - 9 * 60000, ok: false, why: 'could not reach the service (Load failed)' } });
     await p.waitForTimeout(9500);
     check('R14 a "not checked" answer 9 minutes old is not asked again yet', asked.length === 0, asked.length);
     await p.evaluate(() => { const r = JSON.parse(localStorage.getItem('strat_schwab_check')); r.at = Date.now() - 11 * 60000; localStorage.setItem('strat_schwab_check', JSON.stringify(r)); });
