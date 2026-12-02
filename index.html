@@ -8531,7 +8531,7 @@ function midnightTradeId(m){ return 'ledger-' + m.buyFill + '-' + m.sellFill; }
 function missingTradesToAdd(){
   const r = readSchwabCheck();
   if(!r || !r.ok) return { reason: 'the daily Schwab check has no answer yet' };
-  const list = (r.result.midnightMissing || []).map(m => ({ m, t: midnightTradeFor(m) }));
+  const list = ((r.result && r.result.midnightMissing) || []).map(m => ({ m, t: midnightTradeFor(m) }));
   // An empty entry in the journal must not stop this (Gemini, 2 Dec 2026:
   // `t.id` on a null entry threw and the Details view stopped drawing).
   const journal = loadTrades().filter(t => t && typeof t === 'object');
