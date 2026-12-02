@@ -7602,7 +7602,7 @@ function toggleTechDetails(){
   const sm = document.getElementById('storageMoveBox');
   if(sm){ sm.style.display = opening ? 'block' : 'none'; if(opening) renderStorageMoveBox().catch(()=>{}); }
   const mt = document.getElementById('missingTradesBox');
-  if(mt){ mt.style.display = opening ? 'block' : 'none'; if(opening) renderMissingTradesBox(); }
+  if(mt){ mt.style.display = opening ? 'block' : 'none'; if(opening){ try{ renderMissingTradesBox(); }catch(e){ mt.textContent = 'The missing trades could not be shown: ' + ((e && e.message) || e); } } }
   if(opening){
     refreshTechDetails();
     if(!techTimer) techTimer = setInterval(refreshTechDetails, 5000);
@@ -8532,12 +8532,19 @@ function missingTradesToAdd(){
   const r = readSchwabCheck();
   if(!r || !r.ok) return { reason: 'the daily Schwab check has no answer yet' };
   const list = (r.result.midnightMissing || []).map(m => ({ m, t: midnightTradeFor(m) }));
-  const have = new Set(loadTrades().map(t => String(t.id)));
-  const pairs = new Set(loadTrades().map(t => (t.fills || []).join('+')));
+  // An empty entry in the journal must not stop this (Gemini, 2 Dec 2026:
+  // `t.id` on a null entry threw and the Details view stopped drawing).
+  const journal = loadTrades().filter(t => t && typeof t === 'object');
+  const have = new Set(journal.map(t => String(t.id)));
+  const pairs = new Set(journal.map(t => (Array.isArray(t.fills) ? t.fills : []).join('+')));
+  const seen = new Set();
   return { items: list.map(({ m, t }) => {
+    if(!m || !m.buyFill || !m.sellFill) return { m, skip: 'it does not carry both Schwab fill numbers' };
     if(!t) return { m, skip: m.note || 'Schwab\'s amount on it is not this trade\'s alone' };
     const id = midnightTradeId(m);
     if(have.has(id) || pairs.has(m.buyFill + '+' + m.sellFill)) return { m, skip: 'already in your journal' };
+    if(seen.has(id)) return { m, skip: 'listed twice; added once' };
+    seen.add(id);
     return { m, trade: Object.assign({ id, source: 'schwab-auto', addedBy: MIDNIGHT_ADDED_BY, addedAt: new Date().toISOString(),
       // The live service can never send this trade (its pairing cannot pair a
       // sale dated before its purchase), so it must not wait on a catch-up
@@ -8584,10 +8591,12 @@ function renderMissingTradesBox(message){
   const plan = missingTradesToAdd();
   const added = loadTrades().filter(t => t && t.addedBy === MIDNIGHT_ADDED_BY);
   const toAdd = plan.items ? plan.items.filter(i => i.trade) : [];
+  const skipped = plan.items ? plan.items.filter(i => i.skip && i.skip !== 'already in your journal') : [];
   if(!toAdd.length && !added.length && !message){ box.style.display = 'none'; return; }
   const last = readProblem('missingTrades');
   box.innerHTML = `<div style="font-weight:600; color:var(--text);">Missing trades (Schwab dates the sale at midnight)</div>
     ${toAdd.map(i => `<div style="margin-top:4px;">${escapeHtml(midnightTradeText(i.m))}</div>`).join('')}
+    ${skipped.map(i => `<div style="margin-top:4px;">Not added: ${escapeHtml((i.m && i.m.occ) || '?')} — ${escapeHtml(i.skip)}</div>`).join('')}
     ${added.length ? `<div style="margin-top:4px;">Added earlier: ${added.length} (${added.map(t => escapeHtml(t.ticker + ' ' + t.entryDate)).join(', ')})</div>` : ''}
     ${toAdd.length ? `<button class="secondary" style="margin-top:8px;" onclick="missingTradesTap('add')">Add the ${toAdd.length} missing trade${toAdd.length === 1 ? '' : 's'}</button>` : ''}
     ${added.length ? `<button class="secondary" style="margin-top:6px;" onclick="missingTradesTap('remove')">Remove the ${added.length} added trade${added.length === 1 ? '' : 's'}</button>` : ''}

@@ -70,6 +70,14 @@ const J = [{ id: 1, ticker: 'SPY', dir: 'Long', occ: 'SPY   260604C00755000', en
   await p.evaluate(() => toggleTechDetails());
   const box = await p.$eval('#missingTradesBox', e => e.textContent.replace(/\s+/g, ' '));
   check('S9 behind Details: the test run and one "Add the 1 missing trade" button', /Missing trades \(Schwab dates the sale at midnight\)/.test(box) && /Add the 1 missing trade/.test(box) && /exitTime not known/.test(box), box.slice(0, 300));
+  // Gemini's finding (2 Dec): an empty entry in the journal must not stop it.
+  await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('strat_trades')); l.push(null); localStorage.setItem('strat_trades', JSON.stringify(l)); });
+  const withNull = await p.evaluate(() => { try{ const r = missingTradesToAdd(); renderMissingTradesBox(); return { ok: true, n: (r.items || []).filter(i => i.trade).length }; }catch(e){ return { ok: false, why: e.message }; } });
+  check('S10 an empty entry in the journal does not stop it', withNull.ok && withNull.n === 1, withNull);
+  const twice = await p.evaluate(() => { const r = readSchwabCheck(); r.result.midnightMissing = r.result.midnightMissing.concat(r.result.midnightMissing); localStorage.setItem('strat_schwab_check', JSON.stringify(r)); return missingTradesToAdd().items.filter(i => i.trade).length; });
+  check('S11 the same trade listed twice is added once', twice === 1, twice);
+  const noFill = await p.evaluate(() => { const r = readSchwabCheck(); r.result.midnightMissing = [Object.assign({}, r.result.midnightMissing[0], { sellFill: undefined })]; localStorage.setItem('strat_schwab_check', JSON.stringify(r)); return missingTradesToAdd().items; });
+  check('S12 a record missing a fill number is never added', noFill.length === 1 && !noFill[0].trade && /both Schwab fill numbers/.test(noFill[0].skip), noFill);
   check('no page errors', errors.length === 0, errors);
   site.stop(); await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);
