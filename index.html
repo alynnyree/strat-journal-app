@@ -696,6 +696,9 @@
     <!-- Step 1B (his answer, 15 Nov 2026: "Not now" asks again next time he
          opens the app): purchases still waiting for his play and timeframe. -->
     <div id="purchasesWaiting" class="signin-note" style="display:none;"></div>
+    <!-- Shown only when the journal's space on this phone passes 70% (owner,
+         27 Nov 2026: "Yes to the home warning line"). -->
+    <div id="storageWarning" class="signin-note" style="display:none;"></div>
     <div class="stat-grid">
       <div class="stat"><div class="label">Net P&L</div><div class="val num" id="statPnl">$0.00</div><div class="alt" id="statPnlAlt"></div></div>
       <div class="stat"><div class="label">Win Rate</div><div class="val num" id="statWinRate">0%</div><div class="alt" id="statWinRateAlt"></div></div>
@@ -1452,6 +1455,7 @@ function saveTrades(t){
   }
   try{
     localStorage.setItem(k, JSON.stringify(t));
+    roomRefusedAt = null;
     return { ok:true, reason:null };
   }catch(e){
     const full = e && (e.name === 'QuotaExceededError'
@@ -1460,6 +1464,7 @@ function saveTrades(t){
       ? 'There is no room left on this phone for the journal, so that change was not saved. Your trades already saved are safe.'
       : 'That change could not be saved to this phone. Your trades already saved are safe.';
     noteProblem('saving', reason);
+    if(full) roomRefusedAt = Date.now();
     return { ok:false, reason, full };
   }
 }
@@ -1528,19 +1533,87 @@ function commitTradeChanges(updated, added){
 // How much room the journal is using, and how much is left. Behind the
 // Details tap -- a number he did not ask for, that exists so neither of us
 // is surprised by a wall we can already see coming.
+// THE JOURNAL'S ROOM ON THIS PHONE (owner, 27 Nov 2026: "I authorize the
+// storage detail line, the Safari keep request, and the error message fix";
+// "Yes to the home warning line").
+//
+// Measured, not assumed: on 20 Nov 2026 Safari refused to save the journal
+// when this site's saved items totalled 2,577k characters (his Details line).
+// That is the reference the percentage is taken against. Other browsers may
+// allow more, so the figure can only overstate, never understate.
+const ROOM_REFUSED_AT = 2577 * 1024;
+let roomRefusedAt = null;          // when a save was last refused for lack of room
+const keepState = { result: 'not asked yet', why: null, estimate: null };
+
+// Every saved item, largest first. Names and sizes only -- never a value.
+function storageItems(){
+  const out = [];
+  for(let i = 0; i < localStorage.length; i++){
+    const k = localStorage.key(i);
+    out.push({ k, size: k.length + (localStorage.getItem(k) || '').length });
+  }
+  return out.sort((a, b) => b.size - a.size);
+}
+function roomUsed(){
+  try{ return storageItems().reduce((n, x) => n + x.size, 0); }catch(e){ return null; }
+}
 function storageLine(){
-  let used = 0;
-  try{
-    for(let i = 0; i < localStorage.length; i++){
-      const k = localStorage.key(i);
-      used += (k.length + (localStorage.getItem(k) || '').length);
-    }
-  }catch(e){ return 'room used: not reported by this browser'; }
+  let items;
+  try{ items = storageItems(); }catch(e){ return 'room used: not reported by this browser'; }
   const kb = n => Math.round(n / 1024) + 'k';
+  const used = items.reduce((n, x) => n + x.size, 0);
   let journal = 0;
   try{ journal = (localStorage.getItem(journalKey() || '') || '').length; }catch(e){}
   const pics = loadTrades().filter(t => t.shotEntry || t.shotMid || t.shotExit).length;
-  return `room used ${kb(used)} · journal ${kb(journal)} · trades with a picture ${pics}`;
+  const big = items.filter(x => x.size >= 1024);
+  const small = items.filter(x => x.size < 1024);
+  const est = keepState.estimate;
+  return `room used ${kb(used)} of ${kb(ROOM_REFUSED_AT)} (${Math.round(used / ROOM_REFUSED_AT * 100)}%; Safari refused a save at ${kb(ROOM_REFUSED_AT)} on 20 Nov)`
+    + ` · journal ${kb(journal)} · trades with a picture ${pics}`
+    + (roomRefusedAt ? ` · last save refused for room ${new Date(roomRefusedAt).toLocaleString()}` : '')
+    + `\nsaved items, largest first: ${big.map(x => `${x.k} ${kb(x.size)}`).join(' · ') || 'none over 1k'}`
+    + (small.length ? ` · ${small.length} small items ${kb(small.reduce((n, x) => n + x.size, 0))}` : '')
+    + `\nkept by Safari: ${keepState.result}${keepState.why ? ' (' + keepState.why + ')' : ''}`
+    + (est ? ` · Safari's own count for this site: ${kb(est.usage || 0)} used of ${kb(est.quota || 0)}` : ' · Safari\'s own count: not reported');
+}
+
+// Asks Safari to keep this site's data instead of clearing it after 7 days
+// of Safari use without a visit. Safari decides by its own rules (WebKit:
+// e.g. whether the site is opened from the Home Screen), so a "no" is
+// recorded, not treated as a fault. Never throws; never blocks the journal.
+async function askSafariToKeep(){
+  try{
+    const st = navigator.storage;
+    if(st && typeof st.estimate === 'function'){
+      try{ keepState.estimate = await st.estimate(); }catch(e){ keepState.estimate = null; }
+    }
+    if(!st || typeof st.persist !== 'function'){
+      keepState.result = 'cannot be asked'; keepState.why = 'this browser offers no way to ask'; return keepState;
+    }
+    if(typeof st.persisted === 'function' && await st.persisted()){ keepState.result = 'yes'; keepState.why = null; return keepState; }
+    const yes = await st.persist();
+    keepState.result = yes ? 'yes' : 'no';
+    keepState.why = yes ? null : 'Safari said no this time; it decides by its own rules, and opening from the Home Screen icon makes a yes more likely';
+  }catch(e){
+    keepState.result = 'could not ask'; keepState.why = (e && e.message) || 'no reason given';
+  }
+  return keepState;
+}
+
+// The one Home line, shown only past 70%. Says where he stands and that
+// nothing is lost; no figures he did not ask for beyond the percentage.
+function drawStorageWarning(){
+  const box = document.getElementById('storageWarning');
+  if(!box) return;
+  const used = roomUsed();
+  const share = used == null ? 0 : used / ROOM_REFUSED_AT;
+  const full = !!roomRefusedAt || share >= 1;
+  if(!full && share < 0.70){ box.style.display = 'none'; box.textContent = ''; return; }
+  box.className = 'signin-note ' + (full ? 'stop' : 'warn');
+  box.innerHTML = full
+    ? '<div class="signin-head">The journal\'s space on this phone is full</div>New trades can\'t be added yet. They are waiting safely on your journal\'s service, and nothing in your journal is lost.'
+    : `<div class="signin-head">The journal's space on this phone is ${Math.round(share * 100)}% full</div>Nothing is lost, and nothing for you to do.`;
+  box.style.display = 'block';
 }
 
 // ======================================================================
@@ -2095,6 +2168,414 @@ async function stepEFilePicked(input){
   return applyPreparedJournal(parsed);
 }
 function stepEPutBack(){ return putBackJournal(null); }
+
+// ======================================================================
+// STORAGE MOVE, STAGE A (owner, 28 Nov 2026: "I accept the risk for both
+// copies" and "I authorize the storage move"; Plans v3-v6, auditor's
+// closing check of 28 Nov). Moves the two set-aside copies out of Safari's
+// small store into the browser database, unchanged:
+//   strat_set_aside_extras, then strat_before_may.
+// NOT moved: today's journal, and the retired strat_trades (Stage B, S2).
+// The trim is not changed. Nothing is deleted before a verified copy exists.
+//
+// THE ACCEPTED RISK (Plan v6 section 2, not resolved): a copy of the app
+// from 16 Sep-6 Oct takes no lock. If one were open, in the instant of a
+// removal it could write the same item, and Safari decides which lands
+// first. The recheck below narrows that; it cannot close it.
+//
+// How each item is moved (Plan v3 3.2):
+//   S1 read its exact text; S2 copy it into the archive (version record and
+//   state record in ONE transaction; only "complete" counts); S3 read it
+//   back in a new transaction and compare every character and the SHA-256;
+//   S4+S5 in ONE synchronous step: it must still equal that text, no other
+//   page may have written it, and the retired journal must hold no trade
+//   before 1 May -- then remove it; S6 settle, re-check the item and the
+//   archive copy; S7 record. Any failure stops that item with it in place.
+// Every decision after an interruption is made from the small store and
+// the archive's versions, never from a progress note (Plan v3 3.3).
+// ======================================================================
+const MOVE_DB = 'strat_journal_archive';
+const MOVE_ITEMS = ['strat_set_aside_extras', 'strat_before_may'];
+const BACKUP_KIND = 'strat-journal-setaside-backup-v1';
+let moveRunning = false;
+let moveBackupAt = null;          // a backup file was produced in this visit
+let moveLast = null;              // the last run's outcome, for Details
+let moveEvents = [];              // storage events seen during a run
+const moveHook = async (stage, ctx) => { try{ if(window.__moveHooks && window.__moveHooks[stage]) return await window.__moveHooks[stage](ctx); }catch(e){ throw e; } };
+const moveFault = name => !!(window.__moveFaults && window.__moveFaults[name]);
+const moveSettleMs = () => (typeof window.__moveSettleMs === 'number' ? window.__moveSettleMs : STEPE_SETTLE_MS);
+class MoveStop extends Error {}
+
+function archiveDb(){
+  return new Promise((ok, no) => {
+    if(moveFault('dbUnavailable')){ no(new Error('the browser database could not be opened')); return; }
+    let r;
+    try{ r = indexedDB.open(MOVE_DB, 1); }catch(e){ no(e); return; }
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if(!db.objectStoreNames.contains('versions')) db.createObjectStore('versions');
+      if(!db.objectStoreNames.contains('state')) db.createObjectStore('state');
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error || new Error('the browser database would not open'));
+    r.onblocked = () => no(new Error('the browser database is busy'));
+  });
+}
+// One transaction; resolves only on "complete". A request that succeeded in
+// a transaction that then aborts is NOT done.
+function archiveTx(stores, mode, body){
+  return archiveDb().then(db => new Promise((ok, no) => {
+    let tx, out;
+    try{ tx = mode === 'readwrite' ? db.transaction(stores, mode, { durability:'strict' }) : db.transaction(stores, mode); }
+    catch(e){ try{ tx = db.transaction(stores, mode); }catch(e2){ db.close(); no(e2); return; } }
+    tx.oncomplete = () => { db.close(); ok(out); };
+    tx.onerror = () => { db.close(); no(new Error('the change to the browser database did not complete' + (tx.error && tx.error.name ? ' (' + tx.error.name + ')' : ''))); };
+    tx.onabort = () => { db.close(); no(tx.error || new Error('the change to the browser database did not complete')); };
+    try{ out = body(tx); }catch(e){ try{ tx.abort(); }catch(e2){} }
+  }));
+}
+function reqValue(req, into, key){ req.onsuccess = () => { into[key] = req.result; }; }
+async function archiveVersions(name){
+  const got = {};
+  await archiveTx(['versions'], 'readonly', tx => {
+    const s = tx.objectStore('versions');
+    const keys = s.getAllKeys(), vals = s.getAll();
+    reqValue(keys, got, 'keys'); reqValue(vals, got, 'vals');
+  });
+  const out = [];
+  (got.vals || []).forEach((v, i) => { if(v && (!name || v.name === name)) out.push(Object.assign({ key: got.keys[i] }, v)); });
+  return out;
+}
+async function archiveState(name){
+  const got = {};
+  await archiveTx(['state'], 'readonly', tx => reqValue(tx.objectStore('state').get(name), got, 'v'));
+  return got.v || null;
+}
+async function archiveVersion(key){
+  const got = {};
+  await archiveTx(['versions'], 'readonly', tx => reqValue(tx.objectStore('versions').get(key), got, 'v'));
+  return got.v || null;
+}
+// The version record and the state record together, or neither.
+async function archiveWrite(version, state){
+  await archiveTx(state ? ['versions', 'state'] : ['versions'], 'readwrite', tx => {
+    if(version) tx.objectStore('versions').put(version, version.key);
+    if(state) tx.objectStore('state').put(state, state.name);
+    if(moveFault('abortAfterPut')) { window.__moveFaults.abortAfterPut = false; tx.abort(); }
+  });
+}
+// A text written to the archive and read back equal (S2+S3). Returns the key.
+async function archiveTextVerified(name, text, source, stateFirst){
+  const sha = await sha256Hex(text);
+  const key = name + ':' + sha;
+  let trades = null;
+  try{ const p = JSON.parse(text); trades = Array.isArray(p) ? p.length : null; }catch(e){}
+  const existing = await archiveVersion(key);
+  if(!(existing && existing.text === text && existing.verifiedAt)){
+    await archiveWrite({ key, name, text, sha256: sha, trades, source, copiedAt: new Date().toISOString(), verifiedAt: null },
+      stateFirst ? { name, phase:'copying', sha256: sha, at: new Date().toISOString() } : null);
+    await moveHook('S2', { name });
+    const back = await archiveVersion(key);
+    const backText = moveFault('readBackMismatch') ? (back && back.text) + ' ' : (back && back.text);
+    if(!back || backText !== text || (await sha256Hex(backText)) !== sha) throw new Error('the copy in the browser database did not read back identical');
+    await archiveWrite(Object.assign({}, back, { verifiedAt: new Date().toISOString() }),
+      stateFirst ? { name, phase:'copied', sha256: sha, at: new Date().toISOString() } : null);
+  } else if(stateFirst){
+    await archiveWrite(null, { name, phase:'copied', sha256: sha, at: new Date().toISOString() });
+  }
+  return { key, sha };
+}
+
+// The retired journal must hold no trade dated before 1 May (Plan v6
+// recheck). null = it could not be read, which also refuses.
+function retiredPreMayCount(){
+  let txt;
+  try{ txt = localStorage.getItem(JOURNAL_LEGACY_KEY); }catch(e){ return null; }
+  if(txt == null) return 0;
+  try{ const list = JSON.parse(txt); return Array.isArray(list) ? list.filter(beforeTheFloor).length : null; }catch(e){ return null; }
+}
+
+// Plan v3 3.3, as one decision from what is stored. Pure: the hashes are
+// worked out by the caller. versions: [{sha256, text, verifiedAt, okNow}]
+// where okNow = its text still hashes to its key.
+function moveDecision(item, itemSha, versions, state){
+  const verified = versions.filter(v => v.verifiedAt && v.okNow);
+  // Put back on purpose: no move is in progress for this item.
+  if(state && state.phase === 'put-back') return { action:'nothing' };
+  if(item != null){
+    const same = versions.find(v => v.sha256 === itemSha && v.text === item);
+    // Moved, and something has written it since: keep that text, leave it.
+    if(state && state.phase === 'removed') return { action:'reappeared' };
+    if(!same) return { action: verified.length ? 'newer-text' : 'start' };
+    if(!same.verifiedAt || !same.okNow) return { action:'verify-then-remove' };
+    return { action:'remove' };
+  }
+  if(!versions.length) return { action:'nothing' };
+  const named = state && versions.find(v => v.sha256 === state.sha256);
+  if(named && !named.okNow) return { action:'damaged' };
+  if(!named && !verified.length) return { action:'damaged' };
+  return { action: state && state.phase === 'removed' ? 'done' : 'record-removed' };
+}
+
+// S1-S7 for one item. Runs only inside withJournalToItself.
+async function moveOneItem(name){
+  const T0 = localStorage.getItem(name);                                   // S1
+  if(T0 == null) return { name, outcome:'not in the small store' };
+  let list; try{ list = JSON.parse(T0); }catch(e){ list = null; }
+  if(!Array.isArray(list)) return { name, outcome:'not moved: it is not a readable list' };
+  await moveHook('S1', { name });
+  const { sha } = await archiveTextVerified(name, T0, 'move', true);       // S2, S3
+  await moveHook('S3', { name });
+  // S4 + S5: one synchronous step, nothing awaited in between.
+  const now = localStorage.getItem(name);
+  const evented = moveEvents.some(e => e.key === name);
+  let refused = null;
+  if(now == null) refused = 'it was no longer in the small store';
+  else if(now !== T0 || evented) refused = 'another page wrote it during the move';
+  else {
+    const pre = retiredPreMayCount();
+    if(pre !== 0) refused = pre == null ? 'the journal kept from before 8 Oct could not be read' : `the journal kept from before 8 Oct holds ${pre} trade(s) from before 1 May`;
+  }
+  if(refused){
+    if(now != null && now !== T0) await archiveTextVerified(name, now, 'storage-event', false);
+    for(const e of moveEvents.filter(e => e.key === name && e.newValue != null)) await archiveTextVerified(name, e.newValue, 'storage-event', false);
+    return { name, outcome:'not moved: ' + refused };
+  }
+  if(moveFault('removeThrows')) throw new Error('the small store refused to remove it');
+  localStorage.removeItem(name);                                            // S5
+  await moveHook('S5', { name });
+  await stepESleep(moveSettleMs());                                         // S6
+  await moveHook('S6', { name });
+  const again = localStorage.getItem(name);
+  const v = await archiveVersion(name + ':' + sha);
+  if(!v || v.text !== T0 || (await sha256Hex(v.text)) !== sha){
+    // The archive copy is not trusted any more. Put the text back without
+    // overwriting anything that is there now.
+    const absent = localStorage.getItem(name) == null;
+    const target = absent ? name : name + '__recovered_' + Date.now();
+    localStorage.setItem(target, T0);
+    const ok = localStorage.getItem(target) === T0;
+    throw new MoveStop(`the copy of ${name} failed its check after removal; its text was written back to ${target}${ok ? '' : ' (and that write did not verify)'}. Every move stopped.`);
+  }
+  let note = '';
+  if(again != null){
+    await archiveTextVerified(name, again, 'reappeared', false);
+    note = ' (something wrote it again afterwards; that text is kept in the archive and left where it is)';
+  }
+  try{
+    if(moveFault('stateWriteFails')) throw new Error('recording the outcome failed');
+    await archiveWrite(null, { name, phase:'removed', sha256: sha, at: new Date().toISOString() });   // S6 record
+  }catch(e){
+    // Nothing is lost: the verified copy is in the archive. The next start
+    // sees "not in the small store + verified copy" and records it then.
+    return { name, outcome: 'moved and verified; the note saying so did not save and is written at the next start' + note, sha };
+  }
+  return { name, outcome: 'moved and verified' + note, sha };
+}
+
+function onMoveStorageEvent(e){ if(moveRunning && e && MOVE_ITEMS.includes(e.key)) moveEvents.push({ key: e.key, newValue: e.newValue, at: Date.now() }); }
+window.addEventListener('storage', onMoveStorageEvent);
+
+async function runStorageMove(names){
+  names = names || MOVE_ITEMS;
+  if(!Array.isArray(names) || names.some(n => !MOVE_ITEMS.includes(n))) return { ok:false, refused:true, reason:'Only the two set-aside copies can be moved. Nothing was changed.' };
+  if(!trimDone) return { ok:false, refused:true, reason:'The app is still starting. Nothing was changed.' };
+  if(moveRunning) return { ok:false, refused:true, reason:'A move is already running.' };
+  const result = await withJournalToItself(async () => {
+    moveRunning = true; moveEvents = [];
+    const items = [];
+    try{
+      for(const name of names){
+        try{ items.push(await moveOneItem(name)); }
+        catch(e){
+          items.push({ name, outcome: 'not moved: ' + ((e && e.message) || e) });
+          if(e instanceof MoveStop) break;
+        }
+      }
+    } finally { moveRunning = false; }
+    return { ok:true, items };
+  });
+  moveLast = Object.assign({ at: new Date().toISOString() }, result);
+  if(result && result.items) noteProblem('storageMove', result.items.map(i => `${i.name}: ${i.outcome}`).join(' · '));
+  else if(result && result.reason) noteProblem('storageMove', 'Not started: ' + result.reason);
+  try{ drawStorageWarning(); }catch(e){}
+  return result;
+}
+
+// After an interruption (next start): decide from what is stored; finish a
+// removal only inside withJournalToItself; never write an item back here.
+// True only if the archive already exists, so that a start-up with no move
+// ever run creates nothing. A browser that cannot say is treated as "yes".
+async function archiveExists(){
+  try{
+    if(!indexedDB.databases) return true;
+    return (await indexedDB.databases()).some(d => d && d.name === MOVE_DB);
+  }catch(e){ return true; }
+}
+async function resumeStorageMove(){
+  if(!(await archiveExists())) return { ok:true, nothing:true };
+  let states;
+  try{ states = await Promise.all(MOVE_ITEMS.map(archiveState)); }
+  catch(e){ return { ok:false, reason:'the browser database could not be read: ' + ((e && e.message) || e) }; }
+  if(!states.some(Boolean)) return { ok:true, nothing:true };
+  const toFinish = [], notes = [];
+  for(let i = 0; i < MOVE_ITEMS.length; i++){
+    const name = MOVE_ITEMS[i], state = states[i];
+    if(!state) continue;
+    const item = localStorage.getItem(name);
+    const versions = await archiveVersions(name);
+    for(const v of versions) v.okNow = (await sha256Hex(v.text || '')) === v.sha256;
+    const d = moveDecision(item, item == null ? null : await sha256Hex(item), versions, state);
+    if(d.action === 'record-removed'){
+      const keep = versions.find(v => v.sha256 === state.sha256 && v.okNow) || versions.find(v => v.verifiedAt && v.okNow);
+      await archiveWrite(null, { name, phase:'removed', sha256: keep.sha256, at: new Date().toISOString() });
+      notes.push(`${name}: moved (recorded now)`);
+    } else if(d.action === 'remove' || d.action === 'verify-then-remove' || d.action === 'start'){
+      toFinish.push(name);
+    } else if(d.action === 'newer-text' || d.action === 'reappeared'){
+      await archiveTextVerified(name, item, d.action === 'reappeared' ? 'reappeared' : 'storage-event', false);
+      notes.push(`${name}: a different text is in the small store; kept there and copied to the archive`);
+    } else if(d.action === 'damaged'){
+      notes.push(`${name}: NEEDS ATTENTION -- the archive copy failed its check and the item is not in the small store; use the backup file`);
+    }
+  }
+  let finished = null;
+  if(toFinish.length) finished = await runStorageMove(toFinish);
+  if(notes.length) noteProblem('storageMove', notes.join(' · '));
+  return { ok:true, notes, finished };
+}
+
+// ---- Dry run, backup, restore, put back (behind Details) -------------
+async function storageMoveDryRun(){
+  const rows = [];
+  for(const name of MOVE_ITEMS){
+    const text = localStorage.getItem(name);
+    if(text == null){ rows.push({ name, present:false }); continue; }
+    let list = null; try{ const p = JSON.parse(text); list = Array.isArray(p) ? p : null; }catch(e){}
+    rows.push({ name, present:true, chars: text.length, sha256: await sha256Hex(text), isList: !!list, trades: list ? list.length : null });
+  }
+  const pre = retiredPreMayCount();
+  let olderCopy = 'unknown';
+  try{
+    const r = readStepERecord();
+    const txt = localStorage.getItem(JOURNAL_LEGACY_KEY);
+    if(r.state === 'applied' && txt != null) olderCopy = (await journalFingerprint(JSON.parse(txt))) === r.rec.rFp ? 'none seen since 8 Oct' : 'the journal kept from before 8 Oct has CHANGED since';
+  }catch(e){ olderCopy = 'could not be checked'; }
+  return { rows, retiredPreMay: pre, olderCopy, frees: rows.reduce((n, r) => n + (r.present ? r.chars + r.name.length : 0), 0) };
+}
+async function makeSetAsideBackup(){
+  const names = [...MOVE_ITEMS, JOURNAL_LEGACY_KEY];
+  const items = [];
+  for(const name of names){
+    const text = localStorage.getItem(name);
+    items.push({ name, text, chars: text == null ? null : text.length, sha256: text == null ? null : await sha256Hex(text) });
+  }
+  const body = { kind: BACKUP_KIND, createdAt: new Date().toISOString(), items };
+  body.wholeSha256 = await sha256Hex(JSON.stringify(items));
+  return body;
+}
+async function checkSetAsideBackup(file){
+  if(!file || file.kind !== BACKUP_KIND || !Array.isArray(file.items)) return 'that is not a set-aside backup file';
+  if((await sha256Hex(JSON.stringify(file.items))) !== file.wholeSha256) return 'the file does not match its own check (it has been changed or damaged)';
+  for(const it of file.items){
+    if(it.text != null && ((await sha256Hex(it.text)) !== it.sha256 || it.text.length !== it.chars)) return `the copy of ${it.name} in the file does not match its check`;
+  }
+  return null;
+}
+// Writes only into items that are absent; otherwise to a recovered item.
+// Overwrites nothing.
+async function restoreFromSetAsideBackup(file){
+  const bad = await checkSetAsideBackup(file);
+  if(bad) return { ok:false, reason: bad + '. Nothing was written.' };
+  const done = [];
+  for(const it of file.items){
+    if(it.text == null) continue;
+    const now = localStorage.getItem(it.name);
+    if(now === it.text){ done.push(`${it.name}: already identical`); continue; }
+    const target = now == null ? it.name : it.name + '__recovered_' + Date.now();
+    try{ localStorage.setItem(target, it.text); }catch(e){ done.push(`${it.name}: not written (${(e && e.name) || 'no room'})`); continue; }
+    done.push(localStorage.getItem(target) === it.text ? `${it.name}: written to ${target}` : `${it.name}: written to ${target} but did not verify`);
+  }
+  noteProblem('storageMove', 'Put back from the backup file: ' + done.join(' · '));
+  return { ok:true, done };
+}
+// Put back from the archive: the version the move removed, only into an
+// absent item, never overwriting; the archive is left as it is.
+async function putSetAsideCopiesBack(){
+  return withJournalToItself(async () => {
+    const done = [];
+    for(const name of MOVE_ITEMS){
+      const state = await archiveState(name);
+      const versions = await archiveVersions(name);
+      const pick = (state && versions.find(v => v.sha256 === state.sha256)) || null;
+      if(!pick){ done.push(`${name}: nothing to put back`); continue; }
+      if((await sha256Hex(pick.text)) !== pick.sha256){ done.push(`${name}: the archive copy failed its check; use the backup file`); continue; }
+      if(localStorage.getItem(name) != null){ done.push(`${name}: not put back, because the small store already holds it (nothing overwritten)`); continue; }
+      try{ localStorage.setItem(name, pick.text); }catch(e){ done.push(`${name}: not put back (no room)`); continue; }
+      if(localStorage.getItem(name) === pick.text) await archiveWrite(null, { name, phase:'put-back', sha256: pick.sha256, at: new Date().toISOString() });
+      const others = versions.filter(v => v.sha256 !== pick.sha256).length;
+      done.push((localStorage.getItem(name) === pick.text ? `${name}: put back` : `${name}: put back but did not verify`) + (others ? ` (${others} other kept text(s) in the archive)` : ''));
+    }
+    noteProblem('storageMove', 'Put the set-aside copies back: ' + done.join(' · '));
+    return { ok:true, done };
+  });
+}
+
+function storageMoveLine(){
+  const p = readProblem('storageMove');
+  return 'storage move: ' + (p ? `${p.text} (${new Date(p.at).toLocaleString()})` : 'not run');
+}
+async function renderStorageMoveBox(message){
+  const box = document.getElementById('storageMoveBox');
+  if(!box) return;
+  let dry;
+  try{ dry = await storageMoveDryRun(); }catch(e){ dry = null; }
+  const kb = n => Math.round(n / 1024) + 'k';
+  const rows = dry ? dry.rows.map(r => r.present
+      ? `${r.name}: ${kb(r.chars)}, ${r.isList ? r.trades + ' trades' : 'NOT a readable list'}, check ${r.sha256.slice(0, 12)}`
+      : `${r.name}: not in the small store`).join('<br>') : 'could not be read';
+  box.innerHTML =
+    `<div style="font-weight:600; color:var(--text); margin-bottom:6px;">Storage move (test run: nothing is changed by looking)</div>`
+    + `<div style="margin-bottom:6px;">${rows}</div>`
+    + (dry ? `<div style="margin-bottom:6px;">would free ${kb(dry.frees)} · journal kept from before 8 Oct: ${dry.retiredPreMay == null ? 'could not be read' : dry.retiredPreMay + ' trade(s) before 1 May'} · older copy: ${escapeHtml(dry.olderCopy)}</div>` : '')
+    + (message ? `<div style="margin-bottom:8px; color:var(--text);">${escapeHtml(message)}</div>` : '')
+    + `<button class="secondary" onclick="storageMoveSaveBackup()" style="width:100%;">Save a copy of the set-aside items</button>`
+    + `<button class="secondary" onclick="storageMoveRun()" style="width:100%; margin-top:6px;"${moveBackupAt ? '' : ' disabled'}>Move the set-aside copies</button>`
+    + `<button class="secondary" onclick="storageMovePutBack()" style="width:100%; margin-top:6px;">Put the set-aside copies back</button>`
+    + `<input type="file" id="storageMoveFile" accept=".json,application/json" style="display:none" onchange="storageMoveFilePicked(this)">`
+    + `<button class="secondary" onclick="document.getElementById('storageMoveFile').click()" style="width:100%; margin-top:6px;">Put back from the backup file</button>`;
+}
+async function storageMoveSaveBackup(){
+  const body = await makeSetAsideBackup();
+  const blob = new Blob([JSON.stringify(body)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'strat-journal-set-aside-backup-' + body.createdAt.slice(0, 16).replace(/[:T]/g, '-') + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  moveBackupAt = Date.now();
+  renderStorageMoveBox('A copy was handed to your phone to save. Keep it until the move is finished. Then close every other Safari tab before moving.');
+}
+async function storageMoveRun(){
+  if(!moveBackupAt){ renderStorageMoveBox('Save a copy first.'); return; }
+  renderStorageMoveBox('Moving…');
+  const r = await runStorageMove();
+  renderStorageMoveBox(r.items ? r.items.map(i => `${i.name}: ${i.outcome}`).join(' · ') : r.reason);
+  renderDashboard();
+}
+async function storageMovePutBack(){
+  const r = await putSetAsideCopiesBack();
+  renderStorageMoveBox(r.done ? r.done.join(' · ') : r.reason);
+}
+async function storageMoveFilePicked(input){
+  const f = input && input.files && input.files[0];
+  if(!f) return;
+  input.value = '';
+  let parsed;
+  try{ parsed = JSON.parse(await f.text()); }catch(e){ renderStorageMoveBox('That file could not be read. Nothing was written.'); return; }
+  const r = await restoreFromSetAsideBackup(parsed);
+  renderStorageMoveBox(r.done ? r.done.join(' · ') : r.reason);
+}
 
 function showView(name){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -4433,6 +4914,7 @@ function renderDashboard(){
   try{ drawSchwabReminder(); }catch(e){}
   refreshSchwabReminder().catch(()=>{});
   refreshPurchasesWaiting().catch(()=>{});
+  try{ drawStorageWarning(); }catch(e){}
   // Newest first, by when each trade CLOSED — the same order the Journal
   // uses. This was `loadTrades()` with no sort at all, which is not an
   // order, it is the order things happen to sit in storage. Imports add at
@@ -6705,6 +7187,8 @@ function toggleTechDetails(){
   el.style.display = opening ? 'block' : 'none';
   const se = document.getElementById('stepEBox');
   if(se){ se.style.display = opening ? 'block' : 'none'; if(opening) renderStepEBox(); }
+  const sm = document.getElementById('storageMoveBox');
+  if(sm){ sm.style.display = opening ? 'block' : 'none'; if(opening) renderStorageMoveBox().catch(()=>{}); }
   if(opening){
     refreshTechDetails();
     if(!techTimer) techTimer = setInterval(refreshTechDetails, 5000);
@@ -7301,7 +7785,7 @@ async function renderChecklist(){
   const aligned  = all.filter(t=>t.ftfcConfirmed).length;
   const feed     = all.filter(t=>t.fees != null).length;
 
-  box.innerHTML = [
+  box.innerHTML = `<div id="schwabCheckLine" style="margin:0 0 12px; font-size:13px; line-height:1.45;"></div>` + [
     checkRow(priced === n ? 'done' : 'part',
       'What you paid and what you sold for', `${priced} of ${n}`,
       'Straight from Schwab. Checked against your own broker file — every fill matched.'),
@@ -7346,8 +7830,392 @@ async function renderChecklist(){
        <span onclick="toggleTechDetails()" style="font-size:11px; color:var(--text-dim); text-decoration:underline; cursor:pointer;">Details (only if I ask for them)</span>
      </div>
      <div id="techDetails" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:10.5px; color:var(--text-dim); line-height:1.45; white-space:pre-wrap; word-break:break-word;">${escapeHtml(techText())}</div>
-     <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
+     <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>
+     <div id="storageMoveBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
+  // The daily Schwab check: the stored answer at once, a fresh one if it is
+  // more than six hours old.
+  drawSchwabCheckLine();
+  maybeRunSchwabCheck().then(drawSchwabCheckLine).catch(() => {});
 }
+
+// ===== THE DAILY SCHWAB CHECK =========================================
+// Owner, 30 Nov 2026 (the approved audit process, layer 2): "The app checks
+// his REAL journal against Schwab, every day". And: "I want to continue on
+// with the daily check of the journal against Schwab".
+//
+// The referee is the service's permanent, append-only copy of his Schwab
+// records (the broker ledger), with every amount EXACTLY as Schwab recorded
+// it. Nothing here recomputes a figure with the app's own formula: the money
+// compared is Schwab's own netAmount, added up.
+//
+// The rules, as approved:
+//  - every Schwab fill is counted across the WHOLE journal, however each
+//    trade got in (the live sync and the broker file cite the fill; a trade
+//    typed by hand is matched to a fill that is still free). A fill used for
+//    more contracts than it holds is a DUPLICATE;
+//  - a trade is MISSING only when Schwab holds both its purchase and its
+//    sale; a purchase not yet sold is STILL OPEN; one past its expiry with no
+//    sale is reported as expired, not missing;
+//  - if Schwab or the service cannot be reached the answer is "not checked",
+//    never "matches";
+//  - nothing after the moment the Schwab copy is known complete is judged:
+//    a newer trade is "too new to check", never "not at Schwab".
+// It READS the journal and writes nothing to it. Its result is kept in its
+// own small item, strat_schwab_check.
+const SCHWAB_CHECK_KEY = 'strat_schwab_check';
+const SCHWAB_CHECK_EVERY_MS = 6 * 3600 * 1000;
+const SCHWAB_CHECK_LOOKBACK_DAYS = 60;       // purchases before 1 May, for sales on or after it
+let schwabCheckRunning = null;
+
+const SC_NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Schwab writes "+0000"; some browsers only read "+00:00".
+const scMs = iso => Date.parse(String(iso || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+const scNyDate = ms => Number.isFinite(ms) ? SC_NY.format(new Date(ms)) : null;
+const SC_NY_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const scNyTime = ms => Number.isFinite(ms) ? SC_NY_TIME.format(new Date(ms)) : null;
+const scCents = x => Math.round(Number(x) * 100);
+const scOcc = s => String(s || '').trim().replace(/\s+/g, ' ');
+const scSameOcc = (a, b) => scOcc(a) === scOcc(b);
+function scExpiry(occ){
+  const m = String(occ || '').match(/(\d{2})(\d{2})(\d{2})[CP]\d{8}$/);
+  return m ? `20${m[1]}-${m[2]}-${m[3]}` : null;
+}
+const scMoney = c => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
+function scWhat(t){
+  return `${t.ticker || '?'} ${t.entryDate || '?'} ${t.entryTime || '--'}->${t.exitTime || '--'} ${t.optEntry}->${t.optExit} x${t.contracts || 1}`;
+}
+
+// Pure: the journal's trades and the ledger's fills in, the findings out.
+function compareJournalToSchwab(trades, ledger, opts = {}){
+  const floor = opts.floor || JOURNAL_FLOOR;
+  const today = opts.today || scNyDate(Date.now());
+  const coveredMs = scMs(ledger.coveredThrough);
+  const coveredDate = scNyDate(coveredMs);
+  const out = {
+    coveredThrough: ledger.coveredThrough || null, coveredDate, journalTrades: trades.length,
+    duplicates: [], missing: [], unexplainedSales: [], notAtSchwab: [], notTied: [], typedUnmatched: [],
+    stillOpen: [], expired: [], beforeJournal: 0, tooNew: 0, typedMatched: 0, oddRecords: [], midnightMissing: [],
+    money: { compared: 0, differs: [], notCompared: 0, why: {} },
+    revisedIds: ledger.revisedIds || [], unreadable: (ledger.unreadable || []).length,
+  };
+  // 1. Every fill Schwab holds, with how many contracts it holds.
+  const cap = new Map(), byId = new Map(), csvSlots = new Map(), removed = new Map();
+  const fills = (ledger.fills || []).slice().sort((a, b) => (scMs(a.tradeDate) - scMs(b.tradeDate)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for(const f of fills){
+    const at = scMs(f.tradeDate);
+    if(Number.isFinite(coveredMs) && at > coveredMs) continue;
+    if(f.type !== 'TRADE'){
+      for(const l of f.legs || []) removed.set(scOcc(l.occ), (removed.get(scOcc(l.occ)) || 0) + Math.abs(Number(l.amount) || 0));
+      continue;
+    }
+    for(const l of f.legs || []){
+      const qty = Math.abs(Number(l.amount) || 0);
+      if(!qty) continue;
+      const isBuy = Number(l.amount) > 0;
+      const side = l.positionEffect === 'OPENING' ? 'open' : l.positionEffect === 'CLOSING' ? 'close' : null;
+      if(!side || (side === 'open') !== isBuy){
+        out.oddRecords.push(`${f.id} ${scOcc(l.occ)} ${l.positionEffect || 'no opening/closing'} ${isBuy ? 'buy' : 'sell'}`);
+        continue;
+      }
+      const key = f.id + '|' + scOcc(l.occ) + '|' + side;
+      let c = cap.get(key);
+      if(!c){
+        c = { key, id: String(f.id), occ: scOcc(l.occ), rawOcc: l.occ, side, date: f.nyDate, at, held: 0, used: 0, trades: [],
+              price: l.price, singleLeg: (f.legs || []).length === 1, netAmount: f.netAmount,
+              time: scNyTime(at), midnight: scNyTime(at) === '00:00:00', taken: 0 };
+        cap.set(key, c);
+        if(!byId.has(c.id)) byId.set(c.id, []);
+        byId.get(c.id).push(c);
+      }
+      c.held += qty;
+      // The broker file names a fill by what its row says (date, contract,
+      // side, size, price) plus how many identical rows came before it that
+      // day; identical rows are interchangeable for counting.
+      const rowKey = [f.nyDate, l.occ, isBuy ? 'B' : 'S', qty, l.price].join('|');
+      if(!csvSlots.has(rowKey)) csvSlots.set(rowKey, []);
+      csvSlots.get(rowKey).push(key);
+    }
+  }
+  const resolve = (ref, side, occ) => {
+    if(ref == null || ref === '') return { none: true };
+    ref = String(ref);
+    if(ref.startsWith('csv|')){
+      const m = ref.match(/^csv\|(.*)\|#(\d+)$/);
+      const slot = m && (csvSlots.get(m[1]) || [])[Number(m[2]) - 1];
+      return slot ? { c: cap.get(slot) } : { file: true };
+    }
+    const list = (byId.get(ref) || []).filter(c => c.side === side && (!scOcc(occ) || c.occ === scOcc(occ)));
+    return list.length === 1 ? { c: list[0] } : list.length > 1 ? { ambiguous: true } : { gone: true };
+  };
+  const touched = new Map();          // occ -> Set of trades (for money)
+  const tainted = new Set();          // occs whose money cannot be compared
+  const isTooNew = t => {
+    const ms = t.optExit != null ? t.exitTimestamp : t.entryTimestamp;
+    if(Number.isFinite(Number(ms)) && ms != null) return !Number.isFinite(coveredMs) || Number(ms) > coveredMs;
+    const d = t.optExit != null ? (t.exitDate || t.entryDate) : t.entryDate;
+    return !coveredDate || !d || d >= coveredDate;
+  };
+  const use = (c, t, n) => {
+    c.used += n; c.trades.push(t.id);
+    if(!touched.has(c.occ)) touched.set(c.occ, new Set());
+    touched.get(c.occ).add(t);
+  };
+  const typed = [];
+  // 2. Every trade that names its fills: the live sync and the broker file.
+  for(const t of trades){
+    if(!t || typeof t !== 'object') continue;
+    const refs = Array.isArray(t.fills) ? t.fills : [];
+    if(!refs.some(x => x != null && x !== '')){ typed.push(t); continue; }
+    if(isTooNew(t)){ out.tooNew++; if(scOcc(t.occ)) tainted.add(scOcc(t.occ)); continue; }
+    const n = Number(t.contracts) || 1;
+    const sides = [['open', refs[0]]];
+    if(t.optExit != null) sides.push(['close', refs[1]]);
+    for(const [side, ref] of sides){
+      const r = resolve(ref, side, t.occ);
+      if(r.c){ use(r.c, t, n); continue; }
+      if(scOcc(t.occ)) tainted.add(scOcc(t.occ));
+      const item = { trade: scWhat(t), side, ref: ref == null ? null : String(ref) };
+      if(r.file) out.notTied.push(Object.assign(item, { why: 'read from your broker file; no Schwab record has that row' }));
+      else if(r.ambiguous) out.notTied.push(Object.assign(item, { why: 'the Schwab record holds more than one contract and the trade names none' }));
+      else if(r.none) out.notTied.push(Object.assign(item, { why: 'the trade names no Schwab fill for this side' }));
+      else out.notAtSchwab.push(Object.assign(item, { why: 'no Schwab record has this reference' }));
+    }
+  }
+  // 3. Trades typed by hand: each takes a fill that is still free, on the
+  // same day, same contract (or underlying and call/put), same price.
+  for(const t of typed){
+    if(isTooNew(t)){ out.tooNew++; continue; }
+    const n = Number(t.contracts) || 1;
+    const putCall = t.dir === 'Short' ? 'P' : 'C';
+    const free = (side, date, price) => [...cap.values()].find(c => c.side === side && c.date === date
+      && scCents(c.price) === scCents(price) && c.held - c.used >= n
+      && (scOcc(t.occ) ? c.occ === scOcc(t.occ) : (c.occ.split(' ')[0] === String(t.ticker || '').toUpperCase() && c.occ.slice(-9, -8) === putCall)));
+    const o = free('open', t.entryDate, t.optEntry);
+    const c = t.optExit != null ? free('close', t.exitDate || t.entryDate, t.optExit) : null;
+    if(o && (t.optExit == null || (c && c.occ === o.occ))){ use(o, t, n); if(c) use(c, t, n); out.typedMatched++; }
+    else { out.typedUnmatched.push({ trade: scWhat(t), why: 'typed by hand; no Schwab fill left for it' }); if(scOcc(t.occ)) tainted.add(scOcc(t.occ)); }
+  }
+  // 4. Duplicates: a fill used for more contracts than it holds.
+  for(const c of cap.values()) if(c.used > c.held){
+    out.duplicates.push({ fill: c.id, occ: c.occ, date: c.date, side: c.side === 'open' ? 'purchase' : 'sale', held: c.held, used: c.used, trades: c.trades.slice(0, 6) });
+    tainted.add(c.occ);
+  }
+  // 4b. A SALE SCHWAB DATES AT EXACTLY MIDNIGHT IN NEW YORK (D3). Nothing
+  // trades at midnight, so midnight there means Schwab gave no time of day
+  // (owner, 1 Dec 2026: "I authorize steps 1 and 2 of the missing trades
+  // plan"). Such a sale pairs with an unpaired purchase of the same contract
+  // on the same New York day, oldest first. Schwab's date is kept exactly;
+  // no other time is put in its place. REPORTING ONLY: nothing is written.
+  const freeOf = c => c.held - Math.max(c.used, 0) - c.taken;
+  for(const s of [...cap.values()].filter(c => c.side === 'close' && c.midnight && c.used <= c.held).sort((a, b) => a.at - b.at)){
+    if(Number.isFinite(coveredMs) && s.at > coveredMs) continue;
+    const opens = [...cap.values()].filter(c => c.side === 'open' && c.occ === s.occ && c.date === s.date && !c.midnight && c.used <= c.held)
+      .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    for(const o of opens){
+      const q = Math.min(freeOf(o), freeOf(s));
+      if(q <= 0) continue;
+      o.taken += q; s.taken += q;
+      const whole = q === o.held && q === s.held && o.singleLeg && s.singleLeg && o.netAmount != null && s.netAmount != null;
+      out.midnightMissing.push({ occ: s.occ, rawOcc: s.rawOcc, date: s.date, contracts: q, buyFill: o.id, sellFill: s.id,
+        buyTime: (o.time || '').slice(0, 5), paid: o.price, sold: s.price,
+        buyNet: o.netAmount, sellNet: s.netAmount,
+        resultCents: whole ? scCents(o.netAmount) + scCents(s.netAmount) : null,
+        note: whole ? null : 'a Schwab record here holds more than this trade, so its own amount is not this trade\'s alone' });
+      tainted.add(s.occ);
+      if(freeOf(s) <= 0) break;
+    }
+  }
+  // 5. What Schwab holds that the journal does not: oldest purchase first
+  // (fifo-v1, the production pairing rule chosen 7 Oct 2026), per contract.
+  const occs = new Set([...cap.values()].map(c => c.occ));
+  for(const occ of occs){
+    const units = side => [...cap.values()].filter(c => c.occ === occ && c.side === side && freeOf(c) > 0)
+      .sort((a, b) => a.at - b.at).map(c => ({ c, left: freeOf(c) }));
+    const opens = units('open'), closes = units('close');
+    if(opens.length || closes.length) tainted.add(occ);
+    for(const s of closes){
+      while(s.left > 0){
+        const o = opens.find(x => x.left > 0 && x.c.at <= s.c.at);
+        if(!o){
+          if(s.c.date >= floor) out.unexplainedSales.push({ occ, date: s.c.date, contracts: s.left, fill: s.c.id });
+          s.left = 0; break;
+        }
+        const q = Math.min(o.left, s.left);
+        o.left -= q; s.left -= q;
+        if(s.c.date < floor || o.c.date < floor) out.beforeJournal += q;
+        else out.missing.push({ occ, bought: o.c.date, sold: s.c.date, contracts: q, buyFill: o.c.id, sellFill: s.c.id });
+      }
+    }
+    for(const o of opens) if(o.left > 0 && o.c.date >= floor){
+      const exp = scExpiry(occ);
+      if(exp && exp < today) out.expired.push({ occ, bought: o.c.date, contracts: o.left, expired: exp, schwabRemoved: removed.has(occ) });
+      else out.stillOpen.push({ occ, bought: o.c.date, contracts: o.left });
+    }
+  }
+  // 6. Money, to the cent, per contract: Schwab's own netAmount added up
+  // against the journal's after-fee profit, only where every fill on that
+  // contract is accounted for exactly once.
+  for(const [occ, set] of touched){
+    const caps = [...cap.values()].filter(c => c.occ === occ);
+    const ts = [...set];
+    const reason = tainted.has(occ) ? 'not every fill on it is accounted for exactly once'
+      : removed.has(occ) ? 'Schwab removed some of it without a sale'
+      : caps.some(c => c.date < floor) ? 'it began before the journal starts'
+      : caps.some(c => !c.singleLeg || c.netAmount == null) ? 'a Schwab record on it holds more than one contract line or no amount'
+      : ts.some(t => t.optExit == null) ? 'still open'
+      : ts.some(t => t.pnlNet == null) ? 'a trade on it has no after-fee figure yet'
+      : null;
+    if(reason){ out.money.notCompared++; out.money.why[reason] = (out.money.why[reason] || 0) + 1; continue; }
+    const ids = new Set(caps.map(c => c.id));
+    const schwab = [...ids].reduce((s, id) => s + scCents(caps.find(c => c.id === id).netAmount), 0);
+    const journal = ts.reduce((s, t) => s + scCents(t.pnlNet), 0);
+    out.money.compared++;
+    if(schwab !== journal) out.money.differs.push({ occ, schwab: scMoney(schwab), journal: scMoney(journal), trades: ts.length });
+  }
+  out.problems = out.duplicates.length + out.missing.length + out.midnightMissing.length + out.unexplainedSales.length + out.notAtSchwab.length
+    + out.notTied.length + out.typedUnmatched.length + out.money.differs.length;
+  return out;
+}
+
+// The trade a midnight-dated sale and its purchase make, exactly as it
+// would be added (step 3, not built). Built only from Schwab's own records:
+// both prices, the contracts, and Schwab's own amounts. The sale time is
+// left blank: Schwab gave none.
+function midnightTradeFor(m){
+  if(m.resultCents == null) return null;
+  const n = m.contracts;
+  const gross = Math.round((m.sold - m.paid) * 100 * n * 100);          // cents
+  const net = m.resultCents;
+  const entryFees = -scCents(m.buyNet) - Math.round(m.paid * 100 * n * 100);
+  const exitFees = Math.round(m.sold * 100 * n * 100) - scCents(m.sellNet);
+  const occ = String(m.rawOcc || m.occ);
+  return {
+    ticker: scOcc(occ).split(' ')[0], dir: /P\d{8}$/.test(occ) ? 'Short' : 'Long', occ,
+    entryDate: m.date, entryTime: m.buyTime || null, exitDate: m.date, exitTime: null,
+    optEntry: m.paid, optExit: m.sold, contracts: n,
+    pnlDollar: gross / 100, entryFees: entryFees / 100, exitFees: exitFees / 100, fees: (entryFees + exitFees) / 100, pnlNet: net / 100,
+    winLoss: net > 0 ? 'Win' : net < 0 ? 'Loss' : 'Breakeven',
+    fills: [m.buyFill, m.sellFill],
+  };
+}
+function midnightTradeText(m){
+  const t = midnightTradeFor(m);
+  if(!t) return `${m.occ} ${m.date}: not built (${m.note})`;
+  return Object.entries(t).map(([k, v]) => `${k} ${v == null ? 'not known' : Array.isArray(v) ? v.join('/') : v}`).join(' · ');
+}
+function schwabCheckLineFrom(r){
+  if(!r) return 'Schwab check: not checked yet';
+  if(!r.ok) return 'Schwab check: not checked — ' + r.why;
+  const x = r.result;
+  const stale = Number.isFinite(scMs(x.coveredThrough)) && r.at - scMs(x.coveredThrough) > 36 * 3600 * 1000
+    ? ` · Schwab copy last brought up to date ${x.coveredDate}` : '';
+  if(!x.problems){
+    return `Matches Schwab through ${x.coveredDate} · no duplicates`
+      + (x.stillOpen.length ? ` · ${x.stillOpen.length} still open` : '') + stale;
+  }
+  const sum = (l, k) => l.reduce((s, i) => s + (i[k] || 0), 0);
+  const parts = [];
+  if(x.duplicates.length) parts.push(`${x.duplicates.length} fill${x.duplicates.length === 1 ? '' : 's'} counted twice`);
+  if(x.missing.length) parts.push(`${sum(x.missing, 'contracts')} contract${sum(x.missing, 'contracts') === 1 ? '' : 's'} missing`);
+  const mm = x.midnightMissing || [];
+  if(mm.length) parts.push(`${mm.length} missing trade${mm.length === 1 ? '' : 's'} (Schwab dates the sale before the purchase)`);
+  if(x.notAtSchwab.length) parts.push(`${x.notAtSchwab.length} not found at Schwab`);
+  if(x.typedUnmatched.length) parts.push(`${x.typedUnmatched.length} typed trade${x.typedUnmatched.length === 1 ? '' : 's'} with no Schwab fill`);
+  if(x.notTied.length) parts.push(`${x.notTied.length} could not be tied to Schwab`);
+  if(x.unexplainedSales.length) parts.push(`${x.unexplainedSales.length} sale${x.unexplainedSales.length === 1 ? '' : 's'} not in the journal`);
+  if(x.money.differs.length) parts.push(`money differs on ${x.money.differs.length} contract${x.money.differs.length === 1 ? '' : 's'}`);
+  return `Does not match Schwab (through ${x.coveredDate}): ` + parts.join(' · ') + ' — see Details' + stale;
+}
+function readSchwabCheck(){
+  try{ return JSON.parse(localStorage.getItem(SCHWAB_CHECK_KEY) || 'null'); }catch(e){ return null; }
+}
+function schwabCheckDetailsText(){
+  const r = readSchwabCheck();
+  if(!r) return 'schwab check: not run yet';
+  const when = new Date(r.at).toLocaleString();
+  if(!r.ok) return `schwab check (${when}): not checked — ${r.why}`;
+  const x = r.result;
+  const list = (name, l, f) => l.length ? `\n  ${name}: ` + l.slice(0, 8).map(f).join(' | ') + (l.length > 8 ? ` | +${l.length - 8} more` : '') : '';
+  return `schwab check (${when}): covered through ${x.coveredThrough} · journal ${x.journalTrades} · problems ${x.problems}`
+    + ` · too new ${x.tooNew} · typed matched ${x.typedMatched} · before journal ${x.beforeJournal}`
+    + ` · money compared ${x.money.compared}, not compared ${x.money.notCompared}`
+    + (Object.keys(x.money.why).length ? ' (' + Object.entries(x.money.why).map(([k, v]) => `${v}: ${k}`).join('; ') + ')' : '')
+    + (x.revisedIds.length ? ` · Schwab changed ${x.revisedIds.length} record(s) after sending them: ${x.revisedIds.slice(0, 5).join(', ')}` : '')
+    + (x.unreadable ? ` · ${x.unreadable} unreadable ledger entr${x.unreadable === 1 ? 'y' : 'ies'}` : '')
+    + (x.oddRecords.length ? ` · odd records: ${x.oddRecords.slice(0, 3).join(', ')}` : '')
+    + list('counted twice', x.duplicates, d => `${d.occ} ${d.date} ${d.side} fill ${d.fill} holds ${d.held}, used ${d.used} by ${d.trades.join(',')}`)
+    + list('missing', x.missing, m => `${m.occ} bought ${m.bought} sold ${m.sold} x${m.contracts} (fills ${m.buyFill}/${m.sellFill})`)
+    + list('missing, Schwab dates the sale at midnight', x.midnightMissing || [], m => `${m.occ} ${m.date} x${m.contracts}: paid ${m.paid} at ${m.buyTime}, sold ${m.sold} (time not given)`
+        + ` · Schwab's own amounts ${scMoney(scCents(m.buyNet))} and ${scMoney(scCents(m.sellNet))}`
+        + (m.resultCents == null ? ` · ${m.note}` : ` = ${scMoney(m.resultCents)} after fees`) + ` (fills ${m.buyFill}/${m.sellFill})`)
+    + ((x.midnightMissing || []).length ? '\n  TEST RUN -- the trades that would be added (nothing is written): ' + x.midnightMissing.map(m => midnightTradeText(m)).join(' || ') : '')
+    + list('not found at Schwab', x.notAtSchwab, m => `${m.trade} ${m.side} ref ${m.ref}`)
+    + list('not tied', x.notTied, m => `${m.trade} ${m.side} ref ${m.ref} (${m.why})`)
+    + list('typed, no fill', x.typedUnmatched, m => m.trade)
+    + list('sale not in the journal (no free purchase for it)', x.unexplainedSales, m => `${m.occ} ${m.date} x${m.contracts} fill ${m.fill}`)
+    + list('money differs', x.money.differs, m => `${m.occ} Schwab ${m.schwab} journal ${m.journal} (${m.trades} trades)`)
+    + list('still open', x.stillOpen, m => `${m.occ} bought ${m.bought} x${m.contracts}`)
+    + list('expired with no sale', x.expired, m => `${m.occ} bought ${m.bought} x${m.contracts} expired ${m.expired}${m.schwabRemoved ? ' (Schwab removed it)' : ''}`);
+}
+function drawSchwabCheckLine(){
+  const el = document.getElementById('schwabCheckLine');
+  if(!el) return;
+  const r = readSchwabCheck() || schwabCheckLast;
+  el.textContent = schwabCheckLineFrom(r);
+  el.style.color = !r || !r.ok ? 'var(--gold)' : r.result.problems ? 'var(--bear)' : 'var(--bull)';
+}
+let schwabCheckLast = null;
+function keepSchwabCheck(r){
+  schwabCheckLast = r;
+  // Its own small item; never the journal. If there is no room, the answer
+  // is still shown for this visit.
+  try{ localStorage.setItem(SCHWAB_CHECK_KEY, JSON.stringify(r)); }catch(e){}
+  drawSchwabCheckLine();
+  return r;
+}
+
+async function runSchwabCheck(){
+  if(schwabCheckRunning) return schwabCheckRunning;
+  schwabCheckRunning = (async () => {
+    const at = Date.now();
+    const not = why => keepSchwabCheck({ at, ok: false, why });
+    const url = backendUrl();
+    if(!url) return not('no service is connected');
+    const k = journalKey();
+    if(!k) return not('the journal is not open yet');
+    let trades;
+    try{ trades = JSON.parse(localStorage.getItem(k) || '[]'); if(!Array.isArray(trades)) throw new Error('not a list'); }
+    catch(e){ return not('the journal on this phone could not be read'); }
+    const from = new Date(Date.parse(JOURNAL_FLOOR + 'T12:00:00Z') - SCHWAB_CHECK_LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10);
+    let res, body;
+    try{ res = await fetch(url + '/api/ledger/option-fills?from=' + encodeURIComponent(from)); }
+    catch(e){ return not('could not reach the service (' + ((e && e.message) || e) + ')'); }
+    if(res.status === 401 || res.status === 403) return not('the service refused the app key');
+    if(res.status === 404) return not('the service is an older build that does not hand out its Schwab copy');
+    try{ body = await res.json(); }catch(e){ return not(`the service answered ${res.status} with nothing readable`); }
+    if(!res.ok || body.error) return not('the service could not read its Schwab copy' + (body && body.error ? ': ' + body.error : ` (${res.status})`));
+    if(!body.coveredThrough) return not('the service\'s Schwab copy has never been completed');
+    let result;
+    try{ result = compareJournalToSchwab(trades, body); }
+    catch(e){ return not('the comparison itself failed: ' + ((e && e.message) || e)); }
+    return keepSchwabCheck({ at, ok: true, result, automatic: body.automatic || null });
+  })().finally(() => { schwabCheckRunning = null; });
+  return schwabCheckRunning;
+}
+// A "not checked" answer is tried again after ten minutes, not six hours
+// (owner, 30 Nov 2026: "I authorize the retry fix"): a phone that was
+// offline, or a service restarting, is usually back in minutes, and the line
+// must not sit on "not checked" for the rest of the day.
+const SCHWAB_CHECK_RETRY_MS = 10 * 60 * 1000;
+function maybeRunSchwabCheck(){
+  const r = readSchwabCheck() || schwabCheckLast;
+  const wait = r && r.ok ? SCHWAB_CHECK_EVERY_MS : SCHWAB_CHECK_RETRY_MS;
+  if(r && Date.now() - r.at < wait) return Promise.resolve(r);
+  return runSchwabCheck();
+}
+// Once a day at least: whenever the app opens and the last answer is more
+// than six hours old.
+journalReady.then(() => setTimeout(() => { maybeRunSchwabCheck().catch(() => {}); }, 8000));
 
 // The technical text, for sending to me. Never on screen unless asked for.
 function techText(){
@@ -7414,12 +8282,14 @@ function techText(){
       srv.ftfcRuleVersion === FTFC_RULE_VERSION ? ' (matches)' : ' — DOES NOT MATCH app v' + FTFC_RULE_VERSION}`,
     unpairedLine(),
     stepOneLine(),
+    schwabCheckDetailsText(),
     `last rebuild ask: ${when(ask)}${ask && ask.forced ? ' (forced)' : ''}`,
     dec ? `rebuild declined: ${dec.text} (${when(dec)})` : 'rebuild not declined',
     rp ? `rebuild problem: ${rp.text} (${when(rp)})` : 'no rebuild problem',
     cp ? `read problem: ${cp.text} (${when(cp)})` : 'no read problem',
     sp ? `picture problem: ${sp.text} (${when(sp)})` : 'no picture problem',
     storageLine(),
+    storageMoveLine(),
     (() => {
       const tr = readProblem('trim');
       const w = e => e && e.at ? new Date(e.at).toLocaleString() : '—';
@@ -9219,6 +10089,20 @@ async function pollBackend(silent=false){
 const PENDING_BATCH = 25;
 const PENDING_MAX_ROUNDS = 60;
 
+function collectFailureText(e){
+  if(e && e.keyRefused) return `Could not collect trades: ${e.message} Nothing was changed.`;
+  if(e && e.notSaved){
+    // Verified in this file: a waiting trade is released by the service only
+    // after this phone has saved it, so these are still waiting there.
+    return `New trades were not added: ${e.message} ${e.full
+      ? 'They are waiting safely on your journal\'s service and arrive once there is room.'
+      : 'They are still waiting on your journal\'s service.'}`;
+  }
+  if(e && e.serviceAnswered) return `Your journal's service did not hand over the waiting trades (${e.message}).`;
+  if(e instanceof TypeError) return `Could not reach your journal's service (${e.message || 'no answer'}).`;
+  return `Could not collect trades: ${(e && e.message) || 'no reason was given'}.`;
+}
+
 async function pollBackendOnce(url, silent){
   if(!silent){ setBusy('btnRefresh', true); showStatus('info', 'Checking for new trades...'); }
   try{
@@ -9230,14 +10114,14 @@ async function pollBackendOnce(url, silent){
       // answers exactly as it always did, which still works.
       const r = await fetch(url+'/api/trades/pending?slim=1&limit='+PENDING_BATCH);
       if(r.status === 403) throw Object.assign(new Error('Your App Key does not match. Check it on the Journal tab.'), {keyRefused:true});
-      if(!r.ok) throw new Error('Server responded with status '+r.status);
+      if(!r.ok) throw Object.assign(new Error('it answered ' + r.status), { serviceAnswered: r.status });
       const data = await r.json();
       const batch = data.pending||[];
       if(!batch.length) break;
       const got = await autoImportPendingTrades(url, batch);
       // Not saved, so nothing was taken off the server: stop rather than be
       // handed the same trades again, and say why in the message below.
-      if(got.failed) throw new Error(got.failed);
+      if(got.failed) throw Object.assign(new Error(got.failed), { notSaved: true, full: !!got.full, importedBefore: imported });
       imported += got.imported; refreshed += got.refreshed;
       collected += batch.length;
       // An older server hands back everything at once and ignores the page
@@ -9270,9 +10154,11 @@ async function pollBackendOnce(url, silent){
     renderJournal();
     renderDashboard();
   }catch(e){
-    if(!silent) showStatus('err', e.keyRefused
-      ? `Could not collect trades: ${e.message} Nothing was changed.`
-      : `Refresh failed (${e.message}). Check the backend is actually running and the URL is correct.`);
+    // Each way this can fail says WHICH part failed, in its own words. It
+    // used to add "Check the backend is actually running and the URL is
+    // correct" to every failure -- a guess, and on 20 Nov 2026 a wrong one:
+    // the phone was full and the service was fine.
+    if(!silent) showStatus('err', collectFailureText(e));
     log('syncLog', 'Refresh failed: '+e.message);
   }
   if(!silent) setBusy('btnRefresh', false);
@@ -9877,7 +10763,7 @@ async function autoImportPendingTrades(url, pending){
   }
   const wrote = commitTradeChanges([...touched.values()], added);
   // Not saved: nothing is cleared, so every one of these is offered again.
-  if(!wrote.ok) return { imported:0, refreshed:0, failed: wrote.reason };
+  if(!wrote.ok) return { imported:0, refreshed:0, failed: wrote.reason, full: !!wrote.full };
   // M-1: each removal names the fill pair it handled, so the server removes
   // only that pair. A different pair waiting under the same id is kept and
   // answered 409: recorded as a collision, and nothing else is cleared for it.
@@ -10452,6 +11338,9 @@ journalReady.then(() => startAutoPoll());
 journalReady.then(() => {
   try{ trimJournalToFloor(); }
   catch(e){ noteProblem('trim', 'The journal could not be trimmed to the last three months.'); }
+  // A storage move interrupted last time is finished (or reported) now,
+  // after the trim, from what is actually stored (storage move, Plan v3 3.3).
+  resumeStorageMove().catch(e => noteProblem('storageMove', 'Checking an earlier move did not finish: ' + ((e && e.message) || e)));
 
   // Every picture already sitting in his journal, moved across once. It has
   // its OWN attempt and its own catch: anything that must happen regardless
@@ -11582,6 +12471,7 @@ journalReady.then(() => {
   loadStopRuleSettings();
   renderBacktestPickers();
   renderDashboard();
+  askSafariToKeep().catch(() => {});
   autoCollectOnOpen();
   refreshAlpacaState();
   checkRetiredJournal().catch(() => {});
