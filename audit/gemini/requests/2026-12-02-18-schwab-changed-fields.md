@@ -159,3 +159,5 @@ index e2c7e08..7c9b23b 100644
 +    const detO = await p.evaluate(x => { localStorage.setItem('strat_schwab_check', JSON.stringify({ at: Date.now(), ok: true, result: x })); return schwabCheckDetailsText(); }, r);
 +    check('P30 an older service that does not say what changed: "not told", never "nothing changed"', /what Schwab changed: not told \(the service is older than this app\)/.test(detO), detO.match(/what Schwab changed.*/));
 ```
+
+(Asked again 2 Dec 2026: the first attempt was NOT REVIEWED -- every model busy or out of allowance.)
