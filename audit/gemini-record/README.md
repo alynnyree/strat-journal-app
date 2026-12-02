@@ -13,6 +13,13 @@ How it runs: `.github/workflows/gemini-review.yml`, on branches named
 
 ## The record on main (copied 2 Dec 2026)
 
+Kept in `audit/gemini-record/`, NOT in `audit/gemini/`: the review
+pipeline asks Gemini about every request under `audit/gemini/requests/`
+that has no answer of the same name, so a review branch started from main
+would otherwise ask every one of these again and spend the free daily
+allowance.
+
+
 Each review was run on its own `gemini-review/<name>` branch. Every request
 and every answer from those branches is copied here word for word. Answers
 are named `<request>--on-branch-<name>.md`, because a request that sat on a
