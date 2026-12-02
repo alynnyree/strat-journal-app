@@ -41,7 +41,7 @@ async function askOnce(model, text){
       contents: [{ role: 'user', parts: [{ text }] }],
       generationConfig: { temperature: 0.2 },
     }),
-    signal: AbortSignal.timeout(5 * 60 * 1000),
+    signal: AbortSignal.timeout(150 * 1000),
   });
   const body = await res.text();
   if(!res.ok) return { ok: false, why: `${model} answered ${res.status}: ${body.slice(0, 400)}` };
@@ -70,8 +70,14 @@ async function askOnce(model, text){
       const tried = [];
       for(const m of MODELS){
         result = await ask(m.trim(), text);
-        if(result.ok) break;
+        if(result.ok){
+          // The model that answered goes first for the rest of this run, so
+          // each later request does not wait on the ones that did not.
+          MODELS = [m].concat(MODELS.filter(x => x !== m));
+          break;
+        }
         tried.push(result.why);
+        console.log('  not answered:', result.why.slice(0, 200));
       }
       if(!result.ok) result.why = tried.join(' | ');
     }
