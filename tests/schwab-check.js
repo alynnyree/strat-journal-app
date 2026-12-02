@@ -306,8 +306,16 @@ function trade(o, f1, f2, extra = {}) {
     // The change-log part is said only when true.
     const waiting = await p.evaluate(x => { localStorage.setItem('strat_change_outbox', JSON.stringify([{ id: 'a' }, { id: 'b' }])); return schwabCheckLineFrom(x); }, r);
     check('R14 two changes still on the phone: "2 changes not logged yet", never "every change logged"', /· no duplicates · 2 changes not logged yet ·/.test(waiting) && !/every change logged/.test(waiting), waiting);
-    const lost = await p.evaluate(x => { localStorage.setItem('strat_change_outbox', '[]'); noteProblem('changeLog', '1 change(s) could not be kept for the log: there is no room on this phone'); return schwabCheckLineFrom(x); }, r);
-    check('R15 a change once lost for want of room is never followed by "every change logged"', /some changes could not be logged — see Details/.test(lost) && !/every change logged/.test(lost), lost);
+    const lost = await p.evaluate(x => {
+      localStorage.setItem('strat_change_outbox', '[]');
+      const real = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = (k, v) => { if (k === 'strat_change_outbox') throw new DOMException('full', 'QuotaExceededError'); return real(k, v); };
+      queueChangeLog([{ id: 'x' }]);                       // the phone has no room: this change is lost
+      localStorage.setItem = real;
+      noteProblem('changeLog', 'could not reach the service to record 0 change(s)');   // a later, different problem
+      return { line: schwabCheckLineFrom(x), det: changeLogLine() };
+    }, r);
+    check('R15 a change once lost is never followed by "every change logged", even after a later problem', /some changes could not be logged — see Details/.test(lost.line) && !/every change logged/.test(lost.line) && /1 never reached the log/.test(lost.det), lost);
     await ctx.close();
   }
 

@@ -1471,7 +1471,7 @@ function saveTrades(t){
   // the write lands (the permanent change log, audit process 30 Nov 2026).
   // Its own catch: the log can never stop the journal saving.
   let logEntries = null;
-  try{ logEntries = journalChangesFor(localStorage.getItem(k), t); }catch(e){ noteProblem('changeLog', 'what changed could not be worked out: ' + ((e && e.message) || e)); }
+  try{ logEntries = journalChangesFor(localStorage.getItem(k), t); }catch(e){ noteChangeLogLost(1); noteProblem('changeLog', 'what changed could not be worked out: ' + ((e && e.message) || e)); }
   try{
     localStorage.setItem(k, JSON.stringify(t));
     roomRefusedAt = null;
@@ -1527,10 +1527,23 @@ function journalChangesFor(oldText, newList){
     changes: Object.fromEntries(Object.keys(o).map(k => [k, { before: logValue(k, o[k]), after: null }])) });
   return out;
 }
+// A change that never reached the log is remembered on its own, for good:
+// the problem note keeps only the LATEST problem, so a later "could not reach
+// the service" would otherwise wipe it and the Checks line would go back to
+// "every change logged". If even this cannot be written, the line can no
+// longer vouch for the log at all (see changeLogPart).
+const CHANGE_LOG_LOST = 'strat_change_log_lost';
+let changeLogLostUnrecorded = false;
+function noteChangeLogLost(n){
+  try{
+    const was = JSON.parse(localStorage.getItem(CHANGE_LOG_LOST) || 'null') || { count: 0 };
+    localStorage.setItem(CHANGE_LOG_LOST, JSON.stringify({ count: (was.count || 0) + n, last: new Date().toISOString() }));
+  }catch(e){ changeLogLostUnrecorded = true; }
+}
 function readChangeOutbox(){ try{ const l = JSON.parse(localStorage.getItem(CHANGE_OUTBOX) || '[]'); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
 function queueChangeLog(entries){
   try{ localStorage.setItem(CHANGE_OUTBOX, JSON.stringify(readChangeOutbox().concat(entries))); }
-  catch(e){ noteProblem('changeLog', `${entries.length} change(s) could not be kept for the log: there is no room on this phone`); return; }
+  catch(e){ noteChangeLogLost(entries.length); noteProblem('changeLog', `${entries.length} change(s) could not be kept for the log: there is no room on this phone`); return; }
   flushChangeLog().catch(() => {});
 }
 let changeLogSending = false;
@@ -1564,7 +1577,9 @@ async function flushChangeLog(){
 let lastChangeLogSent = null;
 function changeLogLine(){
   const box = readChangeOutbox(), p = readProblem('changeLog');
+  let lost = null; try{ lost = JSON.parse(localStorage.getItem(CHANGE_LOG_LOST) || 'null'); }catch(e){}
   return `change log: ${box.length} waiting to be sent`
+    + (lost && lost.count ? ` · ${lost.count} never reached the log (last ${new Date(lost.last).toLocaleString()})` : '')
     + (lastChangeLogSent ? ` · last sent ${lastChangeLogSent.sent} at ${new Date(lastChangeLogSent.at).toLocaleString()}` : '')
     + (p ? ` · last problem: ${p.text} (${new Date(p.at).toLocaleString()})` : '');
 }
@@ -8683,11 +8698,12 @@ function schwabCheckLineFrom(r){
 }
 // The third part of the approved line ("Matches Schwab · no duplicates ·
 // every change logged", owner, 30 Nov 2026). Said only when it is true: the
-// phone holds no change still waiting for the service, and no change was
-// ever lost for want of room (that is recorded and never forgotten).
+// phone holds no change still waiting for the service, and no change ever
+// failed to reach the log (strat_change_log_lost, never forgotten).
 function changeLogPart(){
-  const p = readProblem('changeLog');
-  if(p && /could not be kept for the log/.test(p.text || '')) return ' · some changes could not be logged — see Details';
+  let lost = changeLogLostUnrecorded;
+  try{ const l = JSON.parse(localStorage.getItem(CHANGE_LOG_LOST) || 'null'); if(l && l.count) lost = true; }catch(e){ lost = true; }
+  if(lost) return ' · some changes could not be logged — see Details';
   const n = readChangeOutbox().length;
   return n ? ` · ${n} change${n === 1 ? '' : 's'} not logged yet` : ' · every change logged';
 }
