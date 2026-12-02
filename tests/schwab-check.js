@@ -171,6 +171,31 @@ function trade(o, f1, f2, extra = {}) {
     r = await compare(p, T.concat([openT]), ledger(L.concat([fut, futS])));
     check('P19 Schwab sold it but the journal still shows it open: a sale not in the journal', r.unexplainedSales.length === 1 && r.problems === 1, r.unexplainedSales);
     check('P20 the line names it in plain words', /1 sale not in the journal/.test(await p.evaluate(x => schwabCheckLineFrom({ at: Date.now(), ok: true, result: x }), r)));
+
+    // D3: Schwab dates a SALE at exactly midnight in New York (owner, 1 Dec
+    // 2026: "I authorize steps 1 and 2 of the missing trades plan"). Reported
+    // once, as a missing trade, with Schwab's own amounts; nothing written.
+    const mb = fill({ id: 119391364700, at: '2026-05-18T14:12:00+0000', buy: true, price: 0.42, occ: 'SPY   260518P00736000', fee: 0.66 });
+    const ms = fill({ id: 119391364748, at: '2026-05-18T04:00:00+0000', buy: false, price: 0.55, occ: 'SPY   260518P00736000', fee: 0.66 });
+    r = await compare(p, T, ledger(L.concat([mb, ms])));
+    const m = r.midnightMissing[0];
+    check('P21 a sale Schwab dates at midnight pairs with that day\'s purchase: one missing trade, not a lone sale and an expired purchase',
+      r.midnightMissing.length === 1 && r.unexplainedSales.length === 0 && r.expired.length === 0 && r.missing.length === 0 && r.problems === 1, r);
+    check('P22 its money is Schwab\'s own two amounts added up (-$42.66 and +$54.34 = $11.68 after fees)', m.resultCents === 1168 && m.buyTime === '10:12' && m.paid === 0.42 && m.sold === 0.55, m);
+    const line = await p.evaluate(x => schwabCheckLineFrom({ at: Date.now(), ok: true, result: x }), r);
+    check('P23 the line says it once, in plain words', /1 missing trade \(Schwab dates the sale before the purchase\)/.test(line) && !/sale not in the journal/.test(line), line);
+    const det = await p.evaluate(x => { localStorage.setItem('strat_schwab_check', JSON.stringify({ at: Date.now(), ok: true, result: x })); return schwabCheckDetailsText(); }, r);
+    check('P24 Details: paid, sold, "time not given", Schwab\'s amounts and the result', /SPY 260518P00736000 2026-05-18 x1: paid 0\.42 at 10:12, sold 0\.55 \(time not given\) · Schwab's own amounts -\$42\.66 and \$54\.34 = \$11\.68 after fees/.test(det), det.match(/missing, Schwab.*/));
+    check('P25 the test run shows the exact trade that would be added, sale time "not known"',
+      /TEST RUN -- the trades that would be added \(nothing is written\): ticker SPY · dir Short · occ SPY   260518P00736000 · entryDate 2026-05-18 · entryTime 10:12 · exitDate 2026-05-18 · exitTime not known · optEntry 0\.42 · optExit 0\.55 · contracts 1 · pnlDollar 13 · entryFees 0\.66 · exitFees 0\.66 · fees 1\.32 · pnlNet 11\.68 · winLoss Win · fills 119391364700\/119391364748/.test(det), det.match(/TEST RUN.*/));
+    const ms2 = fill({ id: 119391364749, at: '2026-05-18T13:00:00+0000', buy: false, price: 0.55, occ: 'SPY   260518P00736000' });
+    r = await compare(p, T, ledger(L.concat([mb, ms2])));
+    check('P26 a sale before its purchase that is NOT at midnight is still not paired by this rule', r.midnightMissing.length === 0 && r.unexplainedSales.length === 1, r);
+    const msOther = fill({ id: 119391364750, at: '2026-05-19T04:00:00+0000', buy: false, price: 0.55, occ: 'SPY   260518P00736000' });
+    r = await compare(p, T, ledger(L.concat([mb, msOther])));
+    check('P27 a midnight sale pairs only with a purchase of the SAME day', r.midnightMissing.length === 0, r.midnightMissing);
+    r = await compare(p, T.concat([trade({ id: 300 }, mb, ms)]), ledger(L.concat([mb, ms])));
+    check('P28 once the journal holds that trade, nothing is reported', r.problems === 0 && r.midnightMissing.length === 0, r);
   }
 
   // ---------- R: running it ----------

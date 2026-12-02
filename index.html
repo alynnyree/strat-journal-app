@@ -7583,6 +7583,8 @@ const SC_NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', y
 // Schwab writes "+0000"; some browsers only read "+00:00".
 const scMs = iso => Date.parse(String(iso || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
 const scNyDate = ms => Number.isFinite(ms) ? SC_NY.format(new Date(ms)) : null;
+const SC_NY_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const scNyTime = ms => Number.isFinite(ms) ? SC_NY_TIME.format(new Date(ms)) : null;
 const scCents = x => Math.round(Number(x) * 100);
 const scOcc = s => String(s || '').trim().replace(/\s+/g, ' ');
 const scSameOcc = (a, b) => scOcc(a) === scOcc(b);
@@ -7604,7 +7606,7 @@ function compareJournalToSchwab(trades, ledger, opts = {}){
   const out = {
     coveredThrough: ledger.coveredThrough || null, coveredDate, journalTrades: trades.length,
     duplicates: [], missing: [], unexplainedSales: [], notAtSchwab: [], notTied: [], typedUnmatched: [],
-    stillOpen: [], expired: [], beforeJournal: 0, tooNew: 0, typedMatched: 0, oddRecords: [],
+    stillOpen: [], expired: [], beforeJournal: 0, tooNew: 0, typedMatched: 0, oddRecords: [], midnightMissing: [],
     money: { compared: 0, differs: [], notCompared: 0, why: {} },
     revisedIds: ledger.revisedIds || [], unreadable: (ledger.unreadable || []).length,
   };
@@ -7630,8 +7632,9 @@ function compareJournalToSchwab(trades, ledger, opts = {}){
       const key = f.id + '|' + scOcc(l.occ) + '|' + side;
       let c = cap.get(key);
       if(!c){
-        c = { key, id: String(f.id), occ: scOcc(l.occ), side, date: f.nyDate, at, held: 0, used: 0, trades: [],
-              price: l.price, singleLeg: (f.legs || []).length === 1, netAmount: f.netAmount };
+        c = { key, id: String(f.id), occ: scOcc(l.occ), rawOcc: l.occ, side, date: f.nyDate, at, held: 0, used: 0, trades: [],
+              price: l.price, singleLeg: (f.legs || []).length === 1, netAmount: f.netAmount,
+              time: scNyTime(at), midnight: scNyTime(at) === '00:00:00', taken: 0 };
         cap.set(key, c);
         if(!byId.has(c.id)) byId.set(c.id, []);
         byId.get(c.id).push(c);
@@ -7709,12 +7712,37 @@ function compareJournalToSchwab(trades, ledger, opts = {}){
     out.duplicates.push({ fill: c.id, occ: c.occ, date: c.date, side: c.side === 'open' ? 'purchase' : 'sale', held: c.held, used: c.used, trades: c.trades.slice(0, 6) });
     tainted.add(c.occ);
   }
+  // 4b. A SALE SCHWAB DATES AT EXACTLY MIDNIGHT IN NEW YORK (D3). Nothing
+  // trades at midnight, so midnight there means Schwab gave no time of day
+  // (owner, 1 Dec 2026: "I authorize steps 1 and 2 of the missing trades
+  // plan"). Such a sale pairs with an unpaired purchase of the same contract
+  // on the same New York day, oldest first. Schwab's date is kept exactly;
+  // no other time is put in its place. REPORTING ONLY: nothing is written.
+  const freeOf = c => c.held - Math.max(c.used, 0) - c.taken;
+  for(const s of [...cap.values()].filter(c => c.side === 'close' && c.midnight && c.used <= c.held).sort((a, b) => a.at - b.at)){
+    if(Number.isFinite(coveredMs) && s.at > coveredMs) continue;
+    const opens = [...cap.values()].filter(c => c.side === 'open' && c.occ === s.occ && c.date === s.date && !c.midnight && c.used <= c.held)
+      .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    for(const o of opens){
+      const q = Math.min(freeOf(o), freeOf(s));
+      if(q <= 0) continue;
+      o.taken += q; s.taken += q;
+      const whole = q === o.held && q === s.held && o.singleLeg && s.singleLeg && o.netAmount != null && s.netAmount != null;
+      out.midnightMissing.push({ occ: s.occ, rawOcc: s.rawOcc, date: s.date, contracts: q, buyFill: o.id, sellFill: s.id,
+        buyTime: (o.time || '').slice(0, 5), paid: o.price, sold: s.price,
+        buyNet: o.netAmount, sellNet: s.netAmount,
+        resultCents: whole ? scCents(o.netAmount) + scCents(s.netAmount) : null,
+        note: whole ? null : 'a Schwab record here holds more than this trade, so its own amount is not this trade\'s alone' });
+      tainted.add(s.occ);
+      if(freeOf(s) <= 0) break;
+    }
+  }
   // 5. What Schwab holds that the journal does not: oldest purchase first
   // (fifo-v1, the production pairing rule chosen 7 Oct 2026), per contract.
   const occs = new Set([...cap.values()].map(c => c.occ));
   for(const occ of occs){
-    const units = side => [...cap.values()].filter(c => c.occ === occ && c.side === side && c.held > c.used)
-      .sort((a, b) => a.at - b.at).map(c => ({ c, left: c.held - Math.max(c.used, 0) }));
+    const units = side => [...cap.values()].filter(c => c.occ === occ && c.side === side && freeOf(c) > 0)
+      .sort((a, b) => a.at - b.at).map(c => ({ c, left: freeOf(c) }));
     const opens = units('open'), closes = units('close');
     if(opens.length || closes.length) tainted.add(occ);
     for(const s of closes){
@@ -7756,11 +7784,37 @@ function compareJournalToSchwab(trades, ledger, opts = {}){
     out.money.compared++;
     if(schwab !== journal) out.money.differs.push({ occ, schwab: scMoney(schwab), journal: scMoney(journal), trades: ts.length });
   }
-  out.problems = out.duplicates.length + out.missing.length + out.unexplainedSales.length + out.notAtSchwab.length
+  out.problems = out.duplicates.length + out.missing.length + out.midnightMissing.length + out.unexplainedSales.length + out.notAtSchwab.length
     + out.notTied.length + out.typedUnmatched.length + out.money.differs.length;
   return out;
 }
 
+// The trade a midnight-dated sale and its purchase make, exactly as it
+// would be added (step 3, not built). Built only from Schwab's own records:
+// both prices, the contracts, and Schwab's own amounts. The sale time is
+// left blank: Schwab gave none.
+function midnightTradeFor(m){
+  if(m.resultCents == null) return null;
+  const n = m.contracts;
+  const gross = Math.round((m.sold - m.paid) * 100 * n * 100);          // cents
+  const net = m.resultCents;
+  const entryFees = -scCents(m.buyNet) - Math.round(m.paid * 100 * n * 100);
+  const exitFees = Math.round(m.sold * 100 * n * 100) - scCents(m.sellNet);
+  const occ = String(m.rawOcc || m.occ);
+  return {
+    ticker: scOcc(occ).split(' ')[0], dir: /P\d{8}$/.test(occ) ? 'Short' : 'Long', occ,
+    entryDate: m.date, entryTime: m.buyTime || null, exitDate: m.date, exitTime: null,
+    optEntry: m.paid, optExit: m.sold, contracts: n,
+    pnlDollar: gross / 100, entryFees: entryFees / 100, exitFees: exitFees / 100, fees: (entryFees + exitFees) / 100, pnlNet: net / 100,
+    winLoss: net > 0 ? 'Win' : net < 0 ? 'Loss' : 'Breakeven',
+    fills: [m.buyFill, m.sellFill],
+  };
+}
+function midnightTradeText(m){
+  const t = midnightTradeFor(m);
+  if(!t) return `${m.occ} ${m.date}: not built (${m.note})`;
+  return Object.entries(t).map(([k, v]) => `${k} ${v == null ? 'not known' : Array.isArray(v) ? v.join('/') : v}`).join(' · ');
+}
 function schwabCheckLineFrom(r){
   if(!r) return 'Schwab check: not checked yet';
   if(!r.ok) return 'Schwab check: not checked — ' + r.why;
@@ -7775,6 +7829,8 @@ function schwabCheckLineFrom(r){
   const parts = [];
   if(x.duplicates.length) parts.push(`${x.duplicates.length} fill${x.duplicates.length === 1 ? '' : 's'} counted twice`);
   if(x.missing.length) parts.push(`${sum(x.missing, 'contracts')} contract${sum(x.missing, 'contracts') === 1 ? '' : 's'} missing`);
+  const mm = x.midnightMissing || [];
+  if(mm.length) parts.push(`${mm.length} missing trade${mm.length === 1 ? '' : 's'} (Schwab dates the sale before the purchase)`);
   if(x.notAtSchwab.length) parts.push(`${x.notAtSchwab.length} not found at Schwab`);
   if(x.typedUnmatched.length) parts.push(`${x.typedUnmatched.length} typed trade${x.typedUnmatched.length === 1 ? '' : 's'} with no Schwab fill`);
   if(x.notTied.length) parts.push(`${x.notTied.length} could not be tied to Schwab`);
@@ -7801,6 +7857,10 @@ function schwabCheckDetailsText(){
     + (x.oddRecords.length ? ` · odd records: ${x.oddRecords.slice(0, 3).join(', ')}` : '')
     + list('counted twice', x.duplicates, d => `${d.occ} ${d.date} ${d.side} fill ${d.fill} holds ${d.held}, used ${d.used} by ${d.trades.join(',')}`)
     + list('missing', x.missing, m => `${m.occ} bought ${m.bought} sold ${m.sold} x${m.contracts} (fills ${m.buyFill}/${m.sellFill})`)
+    + list('missing, Schwab dates the sale at midnight', x.midnightMissing || [], m => `${m.occ} ${m.date} x${m.contracts}: paid ${m.paid} at ${m.buyTime}, sold ${m.sold} (time not given)`
+        + ` · Schwab's own amounts ${scMoney(scCents(m.buyNet))} and ${scMoney(scCents(m.sellNet))}`
+        + (m.resultCents == null ? ` · ${m.note}` : ` = ${scMoney(m.resultCents)} after fees`) + ` (fills ${m.buyFill}/${m.sellFill})`)
+    + ((x.midnightMissing || []).length ? '\n  TEST RUN -- the trades that would be added (nothing is written): ' + x.midnightMissing.map(m => midnightTradeText(m)).join(' || ') : '')
     + list('not found at Schwab', x.notAtSchwab, m => `${m.trade} ${m.side} ref ${m.ref}`)
     + list('not tied', x.notTied, m => `${m.trade} ${m.side} ref ${m.ref} (${m.why})`)
     + list('typed, no fill', x.typedUnmatched, m => m.trade)
