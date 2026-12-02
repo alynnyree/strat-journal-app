@@ -17,12 +17,14 @@ async function chooseModels(){
   const j = await res.json();
   const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map(m => m.name.replace(/^models\//, ''))
-    .filter(n => /^gemini-/.test(n) && !/(lite|tts|image|embedding|live|audio|nano|robotics|computer-use|learnlm)/i.test(n));
+    .filter(n => /^gemini-/.test(n) && !/(tts|image|embedding|live|audio|nano|robotics|computer-use|learnlm)/i.test(n));
   const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; };
-  const tier = n => /flash/.test(n) ? 2 : /pro/.test(n) ? 1 : 0;
+  // The free plan allows only about 20 requests a day per model (measured
+  // 2 Dec 2026), so the "lite" models are kept as the last resort.
+  const tier = n => /lite/.test(n) ? 0.5 : /flash/.test(n) ? 2 : /pro/.test(n) ? 1 : 0;
   const stable = n => /(preview|exp|latest)/.test(n) ? 0 : 1;
   ok.sort((a, b) => tier(b) - tier(a) || ver(b) - ver(a) || stable(b) - stable(a) || (a < b ? -1 : 1));
-  return ok.slice(0, 6);
+  return ok.slice(0, 8);
 }
 let MODELS = [];
 const KEY = process.env.GEMINI_API_KEY || '';
@@ -59,7 +61,9 @@ async function askOnce(model, text){
     if(Array.isArray(m)) MODELS = m; else console.log('Could not list models:', m.why);
     console.log('models, best first:', MODELS.join(', ') || 'none');
   }
-  const files = fs.existsSync(REQ) ? fs.readdirSync(REQ).filter(f => f.endsWith('.md')).sort() : [];
+  // Connection tests are never re-asked: each review branch carries the
+  // earlier requests too, and re-asking them spent the free daily allowance.
+  const files = fs.existsSync(REQ) ? fs.readdirSync(REQ).filter(f => f.endsWith('.md') && !/connection-test/.test(f)).sort() : [];
   for(const f of files){
     const out = path.join(RES, f);
     if(fs.existsSync(out)) continue;
