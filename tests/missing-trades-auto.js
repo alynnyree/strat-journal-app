@@ -95,6 +95,10 @@ const J = [{ id: 1, ticker: 'SPY', dir: 'Long', occ: 'SPY   260604C00755000', en
   const bad = await p.evaluate(async () => { const r = await autoAddAuthorizedMidnightTrades(); return { r, note: JSON.stringify(readProblem('missingTrades')) }; });
   check('A9 a failure is recorded with its reason, never silent, and adds nothing', bad.r.ok === false && /not added automatically: could not read which of the two were already done/.test(bad.note)
     && (await p.evaluate(() => loadTrades().length)) === 3, bad);
+  // The Checks page says why their sale time stays blank (2 Dec 2026).
+  await p.evaluate(() => renderChecklist());
+  const rows = await p.$eval('#checklistBody', e => e.textContent);
+  check('A10 the Checks page says Schwab gives no sale time for those 2, not a fault', /Schwab gives no sale time for 2 of them, so those stay short — that is not a fault\./.test(rows), rows.slice(0, 400));
   check('no page errors', errors.length === 0, errors);
   site.stop(); await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -8198,6 +8198,11 @@ async function renderChecklist(){
   const measured = all.filter(t=>t.ftfcRun != null).length;
   const aligned  = all.filter(t=>t.ftfcConfirmed).length;
   const feed     = all.filter(t=>t.fees != null).length;
+  // The trades Schwab dates the sale at midnight carry no sale time, so their
+  // exit time and the stock price at exit can never be filled in. Said on the
+  // row, so a "115 of 117" that never moves is not read as a fault.
+  const noSaleTime = all.filter(t=>t.addedBy === MIDNIGHT_ADDED_BY && !t.exitTime).length;
+  const noSaleNote = noSaleTime ? ` Schwab gives no sale time for ${noSaleTime} of them, so ${noSaleTime === 1 ? 'that one stays' : 'those stay'} short — that is not a fault.` : '';
 
   box.innerHTML = `<div id="schwabCheckLine" style="margin:0 0 12px; font-size:13px; line-height:1.45;"></div>` + [
     checkRow(priced === n ? 'done' : 'part',
@@ -8206,11 +8211,11 @@ async function renderChecklist(){
 
     checkRow(und === n ? (undExact === n ? 'done' : 'part') : 'part',
       'Where the stock was when you got in and out', `${und} of ${n} · ${undExact} exact`,
-      'Schwab does not record this, so it is looked up. "Exact" means the real price at that second. Otherwise it is close, not exact.'),
+      'Schwab does not record this, so it is looked up. "Exact" means the real price at that second. Otherwise it is close, not exact.' + noSaleNote),
 
     checkRow(timed === n ? 'done' : 'part',
       'Your entry and exit times', `${timed} of ${n}`,
-      'New York time. Matched against the order history you sent.'),
+      'New York time. Matched against the order history you sent.' + noSaleNote),
 
     checkRow(dated === n ? 'done' : 'part',
       'Your trade dates', `${dated} of ${n}`,
@@ -8218,15 +8223,15 @@ async function renderChecklist(){
 
     checkRow(shots > 0 ? 'part' : 'todo',
       'Chart pictures taken for you', `${shots} of ${n}`,
-      'Not finished. Still needs one tap per trade, and has never been used on a live trade.'),
+      'Not finished. Today it needs one tap per trade. The chart camera (the Raspberry Pi beside your screen) will take them for you once it is set up.'),
 
     checkRow('todo',
-      'Video of your trade, recorded for you', 'not built',
-      'Not started. Needs its own iPhone app, which has not been written yet.'),
+      'Video of your trade, recorded for you', 'waits for the Pi',
+      'Not finished. The chart camera will record it. Its software is written and waits for the Raspberry Pi.'),
 
     checkRow(combos === n && plays === n ? 'done' : 'part',
       'Which setup and which play it was', `${combos}/${n} setup · ${plays}/${n} play`,
-      'Read from the real candles around your entry. Happens on its own. It leaves a trade blank rather than guess, so some will always need you.'),
+      'The play is your own answer from the pop-up when you buy. Otherwise both are read from the real candles around your entry, and left blank rather than guessed.'),
 
     checkRow(measured === n ? (aligned > 0 ? 'done' : 'part') : 'part',
       'Whether the timeframes agreed', `${measured} of ${n} measured · ${aligned} agreed`,
