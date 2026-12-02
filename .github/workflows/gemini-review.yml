@@ -1,0 +1,39 @@
+# Gemini, the owner's plan checker (owner, 2 Dec 2026: Gemini checks every
+# plan before it is built). Claude pushes a plan to a branch named
+# gemini-review/<anything> under audit/gemini/requests/; this sends each
+# request that has no answer yet to Gemini with the GEMINI_API_KEY secret
+# (which Claude never sees) and commits Gemini's answer, word for word, to
+# audit/gemini/responses/. Free tier; nothing of his journal is ever sent.
+name: Gemini plan review
+on:
+  push:
+    branches: ['gemini-review/**']
+    paths: ['audit/gemini/requests/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: gemini-review-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Ask Gemini about each request without an answer
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node .github/gemini-review.js
+      - name: Save Gemini's answers
+        if: always()
+        run: |
+          git config user.name "gemini-review"
+          git config user.email "gemini-review@users.noreply.github.com"
+          git add audit/gemini/responses
+          git diff --cached --quiet && exit 0
+          git commit -m "Gemini review: answers"
+          git push
