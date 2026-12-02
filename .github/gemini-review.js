@@ -6,7 +6,24 @@ const path = require('path');
 const crypto = require('crypto');
 
 const REQ = 'audit/gemini/requests', RES = 'audit/gemini/responses';
-const MODELS = (process.env.GEMINI_MODELS || 'gemini-2.5-pro,gemini-2.5-flash').split(',');
+// Which models: whatever Google offers this key today, best first (a
+// "pro" before a "flash", a newer version before an older one), unless
+// GEMINI_MODELS names them. Google retires model names, so none is fixed.
+async function chooseModels(){
+  if(process.env.GEMINI_MODELS) return process.env.GEMINI_MODELS.split(',').map(s => s.trim());
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': KEY } });
+  if(!res.ok) return { why: `listing the models answered ${res.status}: ${(await res.text()).slice(0, 300)}` };
+  const j = await res.json();
+  const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\//, ''))
+    .filter(n => /^gemini-/.test(n) && !/(lite|tts|image|embedding|live|audio|nano|robotics|computer-use|learnlm)/i.test(n));
+  const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; };
+  const tier = n => /pro/.test(n) ? 2 : /flash/.test(n) ? 1 : 0;
+  const stable = n => /(preview|exp|latest)/.test(n) ? 0 : 1;
+  ok.sort((a, b) => tier(b) - tier(a) || ver(b) - ver(a) || stable(b) - stable(a) || (a < b ? -1 : 1));
+  return ok.slice(0, 4);
+}
+let MODELS = [];
 const KEY = process.env.GEMINI_API_KEY || '';
 const ROLE = fs.readFileSync(path.join(__dirname, 'gemini-reviewer.md'), 'utf8');
 
@@ -31,14 +48,19 @@ async function ask(model, text){
 
 (async () => {
   fs.mkdirSync(RES, { recursive: true });
+  if(KEY){
+    const m = await chooseModels();
+    if(Array.isArray(m)) MODELS = m; else console.log('Could not list models:', m.why);
+    console.log('models, best first:', MODELS.join(', ') || 'none');
+  }
   const files = fs.existsSync(REQ) ? fs.readdirSync(REQ).filter(f => f.endsWith('.md')).sort() : [];
   for(const f of files){
     const out = path.join(RES, f);
     if(fs.existsSync(out)) continue;
     const text = fs.readFileSync(path.join(REQ, f), 'utf8');
     const sha = crypto.createHash('sha256').update(text).digest('hex');
-    let result = { ok: false, why: 'the GEMINI_API_KEY secret is not set in this repository' };
-    if(KEY){
+    let result = { ok: false, why: KEY ? 'no Gemini model offered to this key could be found' : 'the GEMINI_API_KEY secret is not set in this repository' };
+    if(KEY && MODELS.length){
       const tried = [];
       for(const m of MODELS){
         result = await ask(m.trim(), text);
