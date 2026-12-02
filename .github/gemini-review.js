@@ -29,6 +29,10 @@ const KEY = process.env.GEMINI_API_KEY || '';
 const ROLE = fs.readFileSync(path.join(__dirname, 'gemini-reviewer.md'), 'utf8');
 
 async function ask(model, text){
+  try{ return await askOnce(model, text); }
+  catch(e){ return { ok: false, why: `${model}: could not reach Gemini (${(e && (e.cause && e.cause.code || e.name || e.message)) || e})` }; }
+}
+async function askOnce(model, text){
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
@@ -37,6 +41,7 @@ async function ask(model, text){
       contents: [{ role: 'user', parts: [{ text }] }],
       generationConfig: { temperature: 0.2 },
     }),
+    signal: AbortSignal.timeout(5 * 60 * 1000),
   });
   const body = await res.text();
   if(!res.ok) return { ok: false, why: `${model} answered ${res.status}: ${body.slice(0, 400)}` };

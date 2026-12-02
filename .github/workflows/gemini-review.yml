@@ -18,7 +18,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +29,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node .github/gemini-review.js
       - name: Save Gemini's answers
+        if: always()
         run: |
           git config user.name "gemini-review"
           git config user.email "gemini-review@users.noreply.github.com"
