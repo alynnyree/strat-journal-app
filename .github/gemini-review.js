@@ -6,8 +6,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 const REQ = 'audit/gemini/requests', RES = 'audit/gemini/responses';
-// Which models: whatever Google offers this key today, best first (a
-// "pro" before a "flash", a newer version before an older one), unless
+// Which models: whatever Google offers this key today, newest "flash" first
+// (the free tier gives new keys no "pro" allowance at all: measured 2 Dec
+// 2026, "limit: 0"), then any "pro" in case a paid key is ever used, unless
 // GEMINI_MODELS names them. Google retires model names, so none is fixed.
 async function chooseModels(){
   if(process.env.GEMINI_MODELS) return process.env.GEMINI_MODELS.split(',').map(s => s.trim());
@@ -18,10 +19,10 @@ async function chooseModels(){
     .map(m => m.name.replace(/^models\//, ''))
     .filter(n => /^gemini-/.test(n) && !/(lite|tts|image|embedding|live|audio|nano|robotics|computer-use|learnlm)/i.test(n));
   const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; };
-  const tier = n => /pro/.test(n) ? 2 : /flash/.test(n) ? 1 : 0;
+  const tier = n => /flash/.test(n) ? 2 : /pro/.test(n) ? 1 : 0;
   const stable = n => /(preview|exp|latest)/.test(n) ? 0 : 1;
   ok.sort((a, b) => tier(b) - tier(a) || ver(b) - ver(a) || stable(b) - stable(a) || (a < b ? -1 : 1));
-  return ok.slice(0, 4);
+  return ok.slice(0, 6);
 }
 let MODELS = [];
 const KEY = process.env.GEMINI_API_KEY || '';
