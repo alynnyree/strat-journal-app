@@ -43,9 +43,10 @@ const J = [{ id: 1, ticker: 'SPY', dir: 'Long', occ: 'SPY   260604C00755000', en
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   await p.clock.setFixedTime(Date.parse('2026-11-30T16:00:00Z'));
+  let served = LEDGER;
   await p.route(u => u.hostname === 'fake.example.com', async rt => {
     const u = new URL(rt.request().url());
-    if (u.pathname === '/api/ledger/option-fills') return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LEDGER) });
+    if (u.pathname === '/api/ledger/option-fills') return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(served) });
     if (u.pathname === '/api/journal-log') { const e = JSON.parse(rt.request().postData()).entries; return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ accepted: e.map(x => x.id), already: [], refused: [] }) }); }
     if (u.pathname.startsWith('/api/trades/pending')) return rt.fulfill({ status: 200, contentType: 'application/json', body: '{"pending":[]}' });
     return rt.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
@@ -64,7 +65,7 @@ const J = [{ id: 1, ticker: 'SPY', dir: 'Long', occ: 'SPY   260604C00755000', en
   await p.goto(site.base + '/manifest.json');
   await p.evaluate(j => { localStorage.clear(); localStorage.setItem('strat_intro', JSON.stringify({ on: false, motion: false })); localStorage.setItem('strat_backend_url', 'https://fake.example.com'); localStorage.setItem('strat_app_key', 'K'); localStorage.setItem('strat_backfilled', '1'); localStorage.setItem('strat_trades', JSON.stringify(j)); }, J);
   await p.goto(site.base + '/index.html');
-  await p.waitForFunction(() => { try { return !!localStorage.getItem('strat_midnight_auto_added'); } catch (e) { return false; } }, null, { timeout: 25000 }).catch(() => {});
+  await p.waitForFunction(() => { try { const r = JSON.parse(localStorage.getItem('strat_midnight_auto_added') || 'null'); return !!(r && r.pairs && Object.keys(r.pairs).length === 2); } catch (e) { return false; } }, null, { timeout: 25000 }).catch(() => {});
   const after = await p.evaluate(() => JSON.parse(localStorage.getItem('strat_trades')));
   const ids = after.map(t => String(t.id)).sort();
   check('A1 when the app opens, the two authorized trades are added without a tap', ids.includes('ledger-900000000101-900000000102') && ids.includes('ledger-900000000201-900000000202'), ids);
@@ -77,6 +78,23 @@ const J = [{ id: 1, ticker: 'SPY', dir: 'Long', occ: 'SPY   260604C00755000', en
   await p.evaluate(() => removeAddedMissingTrades());
   await p.evaluate(() => autoAddAuthorizedMidnightTrades());
   check('A6 after he removes them, they are NOT added again', (await p.evaluate(() => loadTrades().length)) === 1);
+  // Schwab's copy shows only ONE of the two at first: that one is added, and
+  // the other is still added once it appears (never lost to a "done" flag).
+  await p.evaluate(j => { localStorage.removeItem('strat_midnight_auto_added'); localStorage.setItem(journalKey(), JSON.stringify(j)); }, J);
+  served = Object.assign({}, LEDGER, { fills: [OK1, OK2, MB, MS, XB, XS] });
+  await p.evaluate(() => runSchwabCheck());
+  await p.evaluate(() => autoAddAuthorizedMidnightTrades());
+  const one = await p.evaluate(() => loadTrades().map(t => String(t.id)));
+  check('A7 only one of the two in Schwab\'s copy: that one is added, nothing else', one.length === 2 && one.includes('ledger-900000000101-900000000102'), one);
+  served = LEDGER;
+  await p.evaluate(() => runSchwabCheck());
+  await p.evaluate(() => autoAddAuthorizedMidnightTrades());
+  const two = await p.evaluate(() => loadTrades().map(t => String(t.id)).sort());
+  check('A8 when the other appears later, it is added too, and the first is not added twice', two.length === 3 && two.includes('ledger-900000000201-900000000202'), two);
+  await p.evaluate(() => localStorage.setItem('strat_midnight_auto_added', '{not json'));
+  const bad = await p.evaluate(async () => { const r = await autoAddAuthorizedMidnightTrades(); return { r, note: JSON.stringify(readProblem('missingTrades')) }; });
+  check('A9 a failure is recorded with its reason, never silent, and adds nothing', bad.r.ok === false && /not added automatically: could not read which of the two were already done/.test(bad.note)
+    && (await p.evaluate(() => loadTrades().length)) === 3, bad);
   check('no page errors', errors.length === 0, errors);
   site.stop(); await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -8595,24 +8595,43 @@ async function missingTradesTap(which){
 // record numbers are not written into this public project.
 const AUTHORIZED_MIDNIGHT_PAIRS = new Set(['243604b01046657c4b4344d1949bea4340c91a72c72c39a6ae64e86660ce5508', 'd0b8a1f4a9f40ec082bf418cb815053c65c4af870ba98b74cbff296491f163cb']);
 const MIDNIGHT_AUTO_KEY = 'strat_midnight_auto_added';
+// Remembered PER PAIR (by fingerprint): a pair is added at most once, ever,
+// and one that Schwab's copy does not show yet is still added on a later
+// start-up -- marking the whole job done after adding only one of the two
+// would have lost the other for good (Gemini, 2026-12-02-17).
+function midnightAutoRecord(){
+  const raw = localStorage.getItem(MIDNIGHT_AUTO_KEY);   // may throw: the caller reports it
+  if(!raw) return { pairs: {} };
+  const r = JSON.parse(raw);
+  return r && r.pairs && typeof r.pairs === 'object' ? r : { pairs: {} };
+}
 async function autoAddAuthorizedMidnightTrades(){
-  try{ if(localStorage.getItem(MIDNIGHT_AUTO_KEY)) return { ok: true, skipped: 'already done once' }; }catch(e){ return { ok: false, reason: 'could not read whether it was done' }; }
+  const fail = why => { noteProblem('missingTrades', 'not added automatically: ' + why); return { ok: false, reason: why }; };
+  let rec;
+  try{ rec = midnightAutoRecord(); }catch(e){ return fail('could not read which of the two were already done'); }
+  if(Object.keys(rec.pairs).length >= AUTHORIZED_MIDNIGHT_PAIRS.size) return { ok: true, skipped: 'both already done once' };
   const plan = missingTradesToAdd();
-  if(plan.reason) return { ok: false, reason: plan.reason };
+  if(plan.reason) return fail(plan.reason);
   const mine = [];
   try{
-    for(const i of plan.items){ if(i && i.m && AUTHORIZED_MIDNIGHT_PAIRS.has(await sha256Hex(i.m.buyFill + '+' + i.m.sellFill))) mine.push(i); }
-  }catch(e){ return { ok: false, reason: 'could not work out which trades were authorized' }; }
-  const adding = mine.filter(i => i.trade).map(i => i.trade);
-  const already = mine.filter(i => i.skip === 'already in your journal').length;
-  if(!adding.length){
-    if(already === AUTHORIZED_MIDNIGHT_PAIRS.size){ try{ localStorage.setItem(MIDNIGHT_AUTO_KEY, JSON.stringify({ at: new Date().toISOString(), added: 0, note: 'both were already in the journal' })); }catch(e){} }
-    return { ok: true, added: 0 };
+    for(const i of plan.items){
+      if(!i || !i.m) continue;
+      const fp = await sha256Hex(i.m.buyFill + '+' + i.m.sellFill);
+      if(AUTHORIZED_MIDNIGHT_PAIRS.has(fp) && !rec.pairs[fp]) mine.push({ i, fp });
+    }
+  }catch(e){ return fail('could not work out which trades were authorized'); }
+  const now = new Date().toISOString();
+  const adding = mine.filter(x => x.i.trade);
+  for(const x of mine.filter(x => x.i.skip === 'already in your journal')) rec.pairs[x.fp] = { at: now, added: false, note: 'already in the journal' };
+  let r = { ok: true, added: 0 };
+  if(adding.length){
+    r = commitTradeChanges([], adding.map(x => x.i.trade));
+    if(!r.ok) return fail(r.reason || 'the save was refused');
+    for(const x of adding) rec.pairs[x.fp] = { at: now, added: true, id: x.i.trade.id };
+    noteProblem('missingTrades', `added automatically (his words of 2 Dec): ${adding.map(x => x.i.trade.id).join(', ')}`);
   }
-  const r = commitTradeChanges([], adding);
-  noteProblem('missingTrades', r.ok ? `added automatically (his words of 2 Dec): ${adding.map(t => t.id).join(', ')}` : 'not added automatically: ' + (r.reason || 'the save was refused'));
-  if(r.ok){
-    try{ localStorage.setItem(MIDNIGHT_AUTO_KEY, JSON.stringify({ at: new Date().toISOString(), added: r.added, ids: adding.map(t => t.id) })); }catch(e){}
+  try{ localStorage.setItem(MIDNIGHT_AUTO_KEY, JSON.stringify(rec)); }catch(e){ if(adding.length) noteProblem('missingTrades', 'added, but could not note that it was done'); }
+  if(adding.length){
     try{ await runSchwabCheck(); drawSchwabCheckLine(); }catch(e){}
     try{ renderJournal(); fxRenderHome(); }catch(e){}
   }
