@@ -385,6 +385,13 @@
   .signin-note.warn{background:#2B2412; border-color:#7A5E14; color:#F2CE63;}
   .signin-note.stop{background:var(--bear-dim); border-color:var(--bear); color:#FF9A93;}
   .signin-note .signin-head{font-weight:700; color:inherit;}
+  .signin-note .signin-link{display:block; margin-top:9px; color:inherit; font-weight:700;}
+  /* Step 1 on the trade card: the setup to confirm, or the play and
+     timeframe question when no pop-up answer arrived. */
+  .s1chip{border:1px solid var(--border); border-radius:16px; padding:6px 11px; font-size:12.5px; font-weight:600;
+    color:var(--text); background:var(--bg); font-family:inherit;}
+  .s1chip.sel{border-color:#F2CE63; background:#2B2412; color:#F2CE63;}
+  .s1chip:disabled{opacity:.4;}
   .signin-note button{margin-top:11px; width:100%;}
   .signin-note .signin-link{margin-top:9px; font-size:11.5px; text-decoration:underline;
     color:var(--text-dim); display:inline-block;}
@@ -692,6 +699,12 @@
          One line at the top of the first screen, and the button that
          fixes it, right there. -->
     <div id="schwabReminder" class="signin-note" style="display:none;"></div>
+    <!-- Step 1B (his answer, 15 Nov 2026: "Not now" asks again next time he
+         opens the app): purchases still waiting for his play and timeframe. -->
+    <div id="purchasesWaiting" class="signin-note" style="display:none;"></div>
+    <!-- Shown only when the journal's space on this phone passes 70% (owner,
+         27 Nov 2026: "Yes to the home warning line"). -->
+    <div id="storageWarning" class="signin-note" style="display:none;"></div>
     <div class="stat-grid">
       <div class="stat"><div class="label">Net P&L</div><div class="val num" id="statPnl">$0.00</div><div class="alt" id="statPnlAlt"></div></div>
       <div class="stat"><div class="label">Win Rate</div><div class="val num" id="statWinRate">0%</div><div class="alt" id="statWinRateAlt"></div></div>
@@ -739,6 +752,13 @@
       <div id="setupBreakdown"><div class="empty">Log trades to see which Strat setups actually make you money.</div></div>
       <div id="classifyRow" style="margin-top:10px;"></div>
     </div>
+
+    <!-- The eight features he chose on 2 Dec 2026 ("All 8"). -->
+    <div class="card" style="margin-top:14px;"><h3>Calendar</h3><div id="fxCalendar"></div></div>
+    <div class="card" style="margin-top:14px;"><h3>Money Over Time</h3><div id="fxEquity"></div></div>
+    <div class="card" style="margin-top:14px;"><h3>Key Numbers</h3><div id="fxKeyNumbers"></div></div>
+    <div class="card" style="margin-top:14px;"><h3>Mistakes, Rules &amp; Feelings</h3><div id="fxBreakdown"></div></div>
+    <div class="card" style="margin-top:14px;"><h3>Daily Notes</h3><div id="fxNotes"></div></div>
 
     <div class="card">
       <h3>Recent Trades</h3>
@@ -1073,6 +1093,12 @@
         <div class="d">One side taken out, then the other. Two ways in: a directional bar (2) expanding into an outside bar (3); or the Rev Strat, where an inside bar breaks one side first — making it a 2 — then fails and reverses through the other side, making it a 3. The failure and the reversal are the trade.</div>
       </div>
       <input type="hidden" id="f_play">
+      <!-- Step 1 (approved 14 Nov 2026): the timeframe he entered on, and for
+           a Broadening Formation Scalp the larger one the formation is drawn on. -->
+      <label for="f_entryTimeframe">Timeframe you entered on</label>
+      <select id="f_entryTimeframe"><option value="">Not named</option><option value="1m">1m</option><option value="3m">3m</option><option value="5m">5m</option><option value="15m">15m</option><option value="30m">30m</option><option value="1H">1H</option><option value="2H">2H</option><option value="4H">4H</option><option value="Daily">Daily</option><option value="Weekly">Weekly</option><option value="Monthly">Monthly</option><option value="3 Month">3 Month</option><option value="6 Month">6 Month</option><option value="Yearly">Yearly</option></select>
+      <label for="f_formationTimeframe">Formation drawn on (Broadening Formation Scalp)</label>
+      <select id="f_formationTimeframe"><option value="">Not named</option><option value="1m">1m</option><option value="3m">3m</option><option value="5m">5m</option><option value="15m">15m</option><option value="30m">30m</option><option value="1H">1H</option><option value="2H">2H</option><option value="4H">4H</option><option value="Daily">Daily</option><option value="Weekly">Weekly</option><option value="Monthly">Monthly</option><option value="3 Month">3 Month</option><option value="6 Month">6 Month</option><option value="Yearly">Yearly</option></select>
     </div>
 
     <div class="card">
@@ -1128,6 +1154,13 @@
 
   <!-- AI ANALYST -->
   <div class="view" id="view-ai">
+    <div class="card">
+      <h3>Ask About Your Journal</h3>
+      <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:8px; line-height:1.5;">Ask anything about your own trades, for example "which play loses me the most on Mondays?" The answer comes only from your journal.</div>
+      <textarea id="fxAskBox" placeholder="Your question..."></textarea>
+      <button class="primary" onclick="fxAsk()">Ask</button>
+      <div id="fxAskAnswer" style="margin-top:10px; font-size:13px; line-height:1.55;"></div>
+    </div>
     <div class="card">
       <h3>Backtest</h3>
       <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:12px; line-height:1.5;">
@@ -1409,6 +1442,7 @@
      reloads. An older copy ignores the colours this app asks for -- and
      a chart that comes up WHITE is exactly what that looks like. Bump
      this whenever the file changes. -->
+<script src="answer/answer.js"></script>
 <script src="lightweight-charts.standalone.production.js?v=4.1.3"></script>
 <script>
 const TIMEFRAMES = ['6M','3M','1M','1W','1D','4H','2H','1H','30m','15m','5m','3m','1m'];
@@ -1447,8 +1481,15 @@ function saveTrades(t){
     noteProblem('saving', reason);
     return { ok:false, reason, blocked:true };
   }
+  // What this save changes, worked out BEFORE it is written and kept only if
+  // the write lands (the permanent change log, audit process 30 Nov 2026).
+  // Its own catch: the log can never stop the journal saving.
+  let logEntries = null;
+  try{ logEntries = journalChangesFor(localStorage.getItem(k), t); }catch(e){ noteProblem('changeLog', 'what changed could not be worked out: ' + ((e && e.message) || e)); }
   try{
     localStorage.setItem(k, JSON.stringify(t));
+    roomRefusedAt = null;
+    if(logEntries && logEntries.length) queueChangeLog(logEntries);
     return { ok:true, reason:null };
   }catch(e){
     const full = e && (e.name === 'QuotaExceededError'
@@ -1457,8 +1498,88 @@ function saveTrades(t){
       ? 'There is no room left on this phone for the journal, so that change was not saved. Your trades already saved are safe.'
       : 'That change could not be saved to this phone. Your trades already saved are safe.';
     noteProblem('saving', reason);
+    if(full) roomRefusedAt = Date.now();
     return { ok:false, reason, full };
   }
+}
+
+// THE PERMANENT CHANGE LOG (owner's audit process, 30 Nov 2026: "every
+// addition, change or removal to his journal is recorded permanently on the
+// service"). Each save is compared with the journal as stored a moment
+// before; every trade added, removed or changed becomes one entry with its
+// own id, kept in a small outbox on the phone until the service says it has
+// it (the service stores each id once, so a resend is never a duplicate).
+// Pictures, replay bars and drawings are not copied into the log, only that
+// they changed.
+const CHANGE_OUTBOX = 'strat_change_outbox';
+const LOG_ONLY_THAT_IT_CHANGED = new Set(['replayData', 'chartDrawings', 'shotEntry', 'shotMid', 'shotExit', 'video']);
+function logValue(k, v){
+  if(LOG_ONLY_THAT_IT_CHANGED.has(k)) return v == null ? null : '(kept, not copied into the log)';
+  if(typeof v === 'string' && v.length > 2000) return v.slice(0, 2000) + '…';
+  return v === undefined ? null : v;
+}
+function newLogId(){
+  const b = new Uint8Array(8); (window.crypto || crypto).getRandomValues(b);
+  return 'c' + Date.now().toString(36) + '-' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+}
+function journalChangesFor(oldText, newList){
+  let old = [];
+  try{ old = JSON.parse(oldText || '[]'); if(!Array.isArray(old)) old = []; }catch(e){ old = []; }
+  const at = new Date().toISOString(), out = [];
+  const before = new Map(old.map(x => [String(x && x.id), x]));
+  const after = new Map((newList || []).map(x => [String(x && x.id), x]));
+  for(const [id, t] of after){
+    const o = before.get(id);
+    if(!o){ out.push({ id: newLogId(), at, kind: 'added', tradeId: id, changes: Object.fromEntries(Object.keys(t).map(k => [k, { before: null, after: logValue(k, t[k]) }])) }); continue; }
+    const changes = {};
+    for(const k of new Set(Object.keys(o).concat(Object.keys(t)))){
+      if(JSON.stringify(o[k]) !== JSON.stringify(t[k])) changes[k] = { before: logValue(k, o[k]), after: logValue(k, t[k]) };
+    }
+    if(Object.keys(changes).length) out.push({ id: newLogId(), at, kind: 'changed', tradeId: id, changes });
+  }
+  for(const [id, o] of before) if(!after.has(id)) out.push({ id: newLogId(), at, kind: 'removed', tradeId: id,
+    changes: Object.fromEntries(Object.keys(o).map(k => [k, { before: logValue(k, o[k]), after: null }])) });
+  return out;
+}
+function readChangeOutbox(){ try{ const l = JSON.parse(localStorage.getItem(CHANGE_OUTBOX) || '[]'); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
+function queueChangeLog(entries){
+  try{ localStorage.setItem(CHANGE_OUTBOX, JSON.stringify(readChangeOutbox().concat(entries))); }
+  catch(e){ noteProblem('changeLog', `${entries.length} change(s) could not be kept for the log: there is no room on this phone`); return; }
+  flushChangeLog().catch(() => {});
+}
+let changeLogSending = false;
+async function flushChangeLog(){
+  const url = backendUrl();
+  if(!url || changeLogSending) return;
+  const box = readChangeOutbox();
+  if(!box.length) return;
+  changeLogSending = true;
+  try{
+    const batch = box.slice(0, 100);
+    let r;
+    try{ r = await fetch(url + '/api/journal-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: batch }) }); }
+    catch(e){ noteProblem('changeLog', `could not reach the service to record ${box.length} change(s); they are kept and sent later`); return; }
+    if(r.status === 404){ noteProblem('changeLog', `the service is an older build without the change log; ${box.length} change(s) are kept and sent later`); return; }
+    const j = await r.json().catch(() => null);
+    if(!r.ok || !j){ noteProblem('changeLog', `the service could not record the changes (${r.status}${j && j.error ? ': ' + j.error : ''}); they are kept`); return; }
+    const done = new Set([].concat(j.accepted || [], j.already || []));
+    for(const x of (j.refused || [])) noteProblem('changeLog', `the service refused a change entry (${x.why}); it is kept on the phone`);
+    // Read fresh: entries queued while this was sending stay.
+    const left = readChangeOutbox().filter(e => !done.has(e.id));
+    try{ localStorage.setItem(CHANGE_OUTBOX, JSON.stringify(left)); }catch(e){}
+    lastChangeLogSent = { at: Date.now(), sent: done.size, left: left.length };
+    // Anything queued while this was sending goes next -- AFTER this send
+    // has let go (calling it from in here found "already sending" and
+    // stopped, so later changes waited up to a minute).
+    if(left.length && done.size) setTimeout(() => flushChangeLog().catch(() => {}), 0);
+  }finally{ changeLogSending = false; }
+}
+let lastChangeLogSent = null;
+function changeLogLine(){
+  const box = readChangeOutbox(), p = readProblem('changeLog');
+  return `change log: ${box.length} waiting to be sent`
+    + (lastChangeLogSent ? ` · last sent ${lastChangeLogSent.sent} at ${new Date(lastChangeLogSent.at).toLocaleString()}` : '')
+    + (p ? ` · last problem: ${p.text} (${new Date(p.at).toLocaleString()})` : '');
 }
 
 // A JOB THAT WAITS MUST SAVE INTO THE JOURNAL AS IT IS NOW, NOT AS IT WAS.
@@ -1525,19 +1646,87 @@ function commitTradeChanges(updated, added){
 // How much room the journal is using, and how much is left. Behind the
 // Details tap -- a number he did not ask for, that exists so neither of us
 // is surprised by a wall we can already see coming.
+// THE JOURNAL'S ROOM ON THIS PHONE (owner, 27 Nov 2026: "I authorize the
+// storage detail line, the Safari keep request, and the error message fix";
+// "Yes to the home warning line").
+//
+// Measured, not assumed: on 20 Nov 2026 Safari refused to save the journal
+// when this site's saved items totalled 2,577k characters (his Details line).
+// That is the reference the percentage is taken against. Other browsers may
+// allow more, so the figure can only overstate, never understate.
+const ROOM_REFUSED_AT = 2577 * 1024;
+let roomRefusedAt = null;          // when a save was last refused for lack of room
+const keepState = { result: 'not asked yet', why: null, estimate: null };
+
+// Every saved item, largest first. Names and sizes only -- never a value.
+function storageItems(){
+  const out = [];
+  for(let i = 0; i < localStorage.length; i++){
+    const k = localStorage.key(i);
+    out.push({ k, size: k.length + (localStorage.getItem(k) || '').length });
+  }
+  return out.sort((a, b) => b.size - a.size);
+}
+function roomUsed(){
+  try{ return storageItems().reduce((n, x) => n + x.size, 0); }catch(e){ return null; }
+}
 function storageLine(){
-  let used = 0;
-  try{
-    for(let i = 0; i < localStorage.length; i++){
-      const k = localStorage.key(i);
-      used += (k.length + (localStorage.getItem(k) || '').length);
-    }
-  }catch(e){ return 'room used: not reported by this browser'; }
+  let items;
+  try{ items = storageItems(); }catch(e){ return 'room used: not reported by this browser'; }
   const kb = n => Math.round(n / 1024) + 'k';
+  const used = items.reduce((n, x) => n + x.size, 0);
   let journal = 0;
   try{ journal = (localStorage.getItem(journalKey() || '') || '').length; }catch(e){}
   const pics = loadTrades().filter(t => t.shotEntry || t.shotMid || t.shotExit).length;
-  return `room used ${kb(used)} · journal ${kb(journal)} · trades with a picture ${pics}`;
+  const big = items.filter(x => x.size >= 1024);
+  const small = items.filter(x => x.size < 1024);
+  const est = keepState.estimate;
+  return `room used ${kb(used)} of ${kb(ROOM_REFUSED_AT)} (${Math.round(used / ROOM_REFUSED_AT * 100)}%; Safari refused a save at ${kb(ROOM_REFUSED_AT)} on 20 Nov)`
+    + ` · journal ${kb(journal)} · trades with a picture ${pics}`
+    + (roomRefusedAt ? ` · last save refused for room ${new Date(roomRefusedAt).toLocaleString()}` : '')
+    + `\nsaved items, largest first: ${big.map(x => `${x.k} ${kb(x.size)}`).join(' · ') || 'none over 1k'}`
+    + (small.length ? ` · ${small.length} small items ${kb(small.reduce((n, x) => n + x.size, 0))}` : '')
+    + `\nkept by Safari: ${keepState.result}${keepState.why ? ' (' + keepState.why + ')' : ''}`
+    + (est ? ` · Safari's own count for this site: ${kb(est.usage || 0)} used of ${kb(est.quota || 0)}` : ' · Safari\'s own count: not reported');
+}
+
+// Asks Safari to keep this site's data instead of clearing it after 7 days
+// of Safari use without a visit. Safari decides by its own rules (WebKit:
+// e.g. whether the site is opened from the Home Screen), so a "no" is
+// recorded, not treated as a fault. Never throws; never blocks the journal.
+async function askSafariToKeep(){
+  try{
+    const st = navigator.storage;
+    if(st && typeof st.estimate === 'function'){
+      try{ keepState.estimate = await st.estimate(); }catch(e){ keepState.estimate = null; }
+    }
+    if(!st || typeof st.persist !== 'function'){
+      keepState.result = 'cannot be asked'; keepState.why = 'this browser offers no way to ask'; return keepState;
+    }
+    if(typeof st.persisted === 'function' && await st.persisted()){ keepState.result = 'yes'; keepState.why = null; return keepState; }
+    const yes = await st.persist();
+    keepState.result = yes ? 'yes' : 'no';
+    keepState.why = yes ? null : 'Safari said no this time; it decides by its own rules, and opening from the Home Screen icon makes a yes more likely';
+  }catch(e){
+    keepState.result = 'could not ask'; keepState.why = (e && e.message) || 'no reason given';
+  }
+  return keepState;
+}
+
+// The one Home line, shown only past 70%. Says where he stands and that
+// nothing is lost; no figures he did not ask for beyond the percentage.
+function drawStorageWarning(){
+  const box = document.getElementById('storageWarning');
+  if(!box) return;
+  const used = roomUsed();
+  const share = used == null ? 0 : used / ROOM_REFUSED_AT;
+  const full = !!roomRefusedAt || share >= 1;
+  if(!full && share < 0.70){ box.style.display = 'none'; box.textContent = ''; return; }
+  box.className = 'signin-note ' + (full ? 'stop' : 'warn');
+  box.innerHTML = full
+    ? '<div class="signin-head">The journal\'s space on this phone is full</div>New trades can\'t be added yet. They are waiting safely on your journal\'s service, and nothing in your journal is lost.'
+    : `<div class="signin-head">The journal's space on this phone is ${Math.round(share * 100)}% full</div>Nothing is lost, and nothing for you to do.`;
+  box.style.display = 'block';
 }
 
 // ======================================================================
@@ -2092,6 +2281,414 @@ async function stepEFilePicked(input){
   return applyPreparedJournal(parsed);
 }
 function stepEPutBack(){ return putBackJournal(null); }
+
+// ======================================================================
+// STORAGE MOVE, STAGE A (owner, 28 Nov 2026: "I accept the risk for both
+// copies" and "I authorize the storage move"; Plans v3-v6, auditor's
+// closing check of 28 Nov). Moves the two set-aside copies out of Safari's
+// small store into the browser database, unchanged:
+//   strat_set_aside_extras, then strat_before_may.
+// NOT moved: today's journal, and the retired strat_trades (Stage B, S2).
+// The trim is not changed. Nothing is deleted before a verified copy exists.
+//
+// THE ACCEPTED RISK (Plan v6 section 2, not resolved): a copy of the app
+// from 16 Sep-6 Oct takes no lock. If one were open, in the instant of a
+// removal it could write the same item, and Safari decides which lands
+// first. The recheck below narrows that; it cannot close it.
+//
+// How each item is moved (Plan v3 3.2):
+//   S1 read its exact text; S2 copy it into the archive (version record and
+//   state record in ONE transaction; only "complete" counts); S3 read it
+//   back in a new transaction and compare every character and the SHA-256;
+//   S4+S5 in ONE synchronous step: it must still equal that text, no other
+//   page may have written it, and the retired journal must hold no trade
+//   before 1 May -- then remove it; S6 settle, re-check the item and the
+//   archive copy; S7 record. Any failure stops that item with it in place.
+// Every decision after an interruption is made from the small store and
+// the archive's versions, never from a progress note (Plan v3 3.3).
+// ======================================================================
+const MOVE_DB = 'strat_journal_archive';
+const MOVE_ITEMS = ['strat_set_aside_extras', 'strat_before_may'];
+const BACKUP_KIND = 'strat-journal-setaside-backup-v1';
+let moveRunning = false;
+let moveBackupAt = null;          // a backup file was produced in this visit
+let moveLast = null;              // the last run's outcome, for Details
+let moveEvents = [];              // storage events seen during a run
+const moveHook = async (stage, ctx) => { try{ if(window.__moveHooks && window.__moveHooks[stage]) return await window.__moveHooks[stage](ctx); }catch(e){ throw e; } };
+const moveFault = name => !!(window.__moveFaults && window.__moveFaults[name]);
+const moveSettleMs = () => (typeof window.__moveSettleMs === 'number' ? window.__moveSettleMs : STEPE_SETTLE_MS);
+class MoveStop extends Error {}
+
+function archiveDb(){
+  return new Promise((ok, no) => {
+    if(moveFault('dbUnavailable')){ no(new Error('the browser database could not be opened')); return; }
+    let r;
+    try{ r = indexedDB.open(MOVE_DB, 1); }catch(e){ no(e); return; }
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if(!db.objectStoreNames.contains('versions')) db.createObjectStore('versions');
+      if(!db.objectStoreNames.contains('state')) db.createObjectStore('state');
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error || new Error('the browser database would not open'));
+    r.onblocked = () => no(new Error('the browser database is busy'));
+  });
+}
+// One transaction; resolves only on "complete". A request that succeeded in
+// a transaction that then aborts is NOT done.
+function archiveTx(stores, mode, body){
+  return archiveDb().then(db => new Promise((ok, no) => {
+    let tx, out;
+    try{ tx = mode === 'readwrite' ? db.transaction(stores, mode, { durability:'strict' }) : db.transaction(stores, mode); }
+    catch(e){ try{ tx = db.transaction(stores, mode); }catch(e2){ db.close(); no(e2); return; } }
+    tx.oncomplete = () => { db.close(); ok(out); };
+    tx.onerror = () => { db.close(); no(new Error('the change to the browser database did not complete' + (tx.error && tx.error.name ? ' (' + tx.error.name + ')' : ''))); };
+    tx.onabort = () => { db.close(); no(tx.error || new Error('the change to the browser database did not complete')); };
+    try{ out = body(tx); }catch(e){ try{ tx.abort(); }catch(e2){} }
+  }));
+}
+function reqValue(req, into, key){ req.onsuccess = () => { into[key] = req.result; }; }
+async function archiveVersions(name){
+  const got = {};
+  await archiveTx(['versions'], 'readonly', tx => {
+    const s = tx.objectStore('versions');
+    const keys = s.getAllKeys(), vals = s.getAll();
+    reqValue(keys, got, 'keys'); reqValue(vals, got, 'vals');
+  });
+  const out = [];
+  (got.vals || []).forEach((v, i) => { if(v && (!name || v.name === name)) out.push(Object.assign({ key: got.keys[i] }, v)); });
+  return out;
+}
+async function archiveState(name){
+  const got = {};
+  await archiveTx(['state'], 'readonly', tx => reqValue(tx.objectStore('state').get(name), got, 'v'));
+  return got.v || null;
+}
+async function archiveVersion(key){
+  const got = {};
+  await archiveTx(['versions'], 'readonly', tx => reqValue(tx.objectStore('versions').get(key), got, 'v'));
+  return got.v || null;
+}
+// The version record and the state record together, or neither.
+async function archiveWrite(version, state){
+  await archiveTx(state ? ['versions', 'state'] : ['versions'], 'readwrite', tx => {
+    if(version) tx.objectStore('versions').put(version, version.key);
+    if(state) tx.objectStore('state').put(state, state.name);
+    if(moveFault('abortAfterPut')) { window.__moveFaults.abortAfterPut = false; tx.abort(); }
+  });
+}
+// A text written to the archive and read back equal (S2+S3). Returns the key.
+async function archiveTextVerified(name, text, source, stateFirst){
+  const sha = await sha256Hex(text);
+  const key = name + ':' + sha;
+  let trades = null;
+  try{ const p = JSON.parse(text); trades = Array.isArray(p) ? p.length : null; }catch(e){}
+  const existing = await archiveVersion(key);
+  if(!(existing && existing.text === text && existing.verifiedAt)){
+    await archiveWrite({ key, name, text, sha256: sha, trades, source, copiedAt: new Date().toISOString(), verifiedAt: null },
+      stateFirst ? { name, phase:'copying', sha256: sha, at: new Date().toISOString() } : null);
+    await moveHook('S2', { name });
+    const back = await archiveVersion(key);
+    const backText = moveFault('readBackMismatch') ? (back && back.text) + ' ' : (back && back.text);
+    if(!back || backText !== text || (await sha256Hex(backText)) !== sha) throw new Error('the copy in the browser database did not read back identical');
+    await archiveWrite(Object.assign({}, back, { verifiedAt: new Date().toISOString() }),
+      stateFirst ? { name, phase:'copied', sha256: sha, at: new Date().toISOString() } : null);
+  } else if(stateFirst){
+    await archiveWrite(null, { name, phase:'copied', sha256: sha, at: new Date().toISOString() });
+  }
+  return { key, sha };
+}
+
+// The retired journal must hold no trade dated before 1 May (Plan v6
+// recheck). null = it could not be read, which also refuses.
+function retiredPreMayCount(){
+  let txt;
+  try{ txt = localStorage.getItem(JOURNAL_LEGACY_KEY); }catch(e){ return null; }
+  if(txt == null) return 0;
+  try{ const list = JSON.parse(txt); return Array.isArray(list) ? list.filter(beforeTheFloor).length : null; }catch(e){ return null; }
+}
+
+// Plan v3 3.3, as one decision from what is stored. Pure: the hashes are
+// worked out by the caller. versions: [{sha256, text, verifiedAt, okNow}]
+// where okNow = its text still hashes to its key.
+function moveDecision(item, itemSha, versions, state){
+  const verified = versions.filter(v => v.verifiedAt && v.okNow);
+  // Put back on purpose: no move is in progress for this item.
+  if(state && state.phase === 'put-back') return { action:'nothing' };
+  if(item != null){
+    const same = versions.find(v => v.sha256 === itemSha && v.text === item);
+    // Moved, and something has written it since: keep that text, leave it.
+    if(state && state.phase === 'removed') return { action:'reappeared' };
+    if(!same) return { action: verified.length ? 'newer-text' : 'start' };
+    if(!same.verifiedAt || !same.okNow) return { action:'verify-then-remove' };
+    return { action:'remove' };
+  }
+  if(!versions.length) return { action:'nothing' };
+  const named = state && versions.find(v => v.sha256 === state.sha256);
+  if(named && !named.okNow) return { action:'damaged' };
+  if(!named && !verified.length) return { action:'damaged' };
+  return { action: state && state.phase === 'removed' ? 'done' : 'record-removed' };
+}
+
+// S1-S7 for one item. Runs only inside withJournalToItself.
+async function moveOneItem(name){
+  const T0 = localStorage.getItem(name);                                   // S1
+  if(T0 == null) return { name, outcome:'not in the small store' };
+  let list; try{ list = JSON.parse(T0); }catch(e){ list = null; }
+  if(!Array.isArray(list)) return { name, outcome:'not moved: it is not a readable list' };
+  await moveHook('S1', { name });
+  const { sha } = await archiveTextVerified(name, T0, 'move', true);       // S2, S3
+  await moveHook('S3', { name });
+  // S4 + S5: one synchronous step, nothing awaited in between.
+  const now = localStorage.getItem(name);
+  const evented = moveEvents.some(e => e.key === name);
+  let refused = null;
+  if(now == null) refused = 'it was no longer in the small store';
+  else if(now !== T0 || evented) refused = 'another page wrote it during the move';
+  else {
+    const pre = retiredPreMayCount();
+    if(pre !== 0) refused = pre == null ? 'the journal kept from before 8 Oct could not be read' : `the journal kept from before 8 Oct holds ${pre} trade(s) from before 1 May`;
+  }
+  if(refused){
+    if(now != null && now !== T0) await archiveTextVerified(name, now, 'storage-event', false);
+    for(const e of moveEvents.filter(e => e.key === name && e.newValue != null)) await archiveTextVerified(name, e.newValue, 'storage-event', false);
+    return { name, outcome:'not moved: ' + refused };
+  }
+  if(moveFault('removeThrows')) throw new Error('the small store refused to remove it');
+  localStorage.removeItem(name);                                            // S5
+  await moveHook('S5', { name });
+  await stepESleep(moveSettleMs());                                         // S6
+  await moveHook('S6', { name });
+  const again = localStorage.getItem(name);
+  const v = await archiveVersion(name + ':' + sha);
+  if(!v || v.text !== T0 || (await sha256Hex(v.text)) !== sha){
+    // The archive copy is not trusted any more. Put the text back without
+    // overwriting anything that is there now.
+    const absent = localStorage.getItem(name) == null;
+    const target = absent ? name : name + '__recovered_' + Date.now();
+    localStorage.setItem(target, T0);
+    const ok = localStorage.getItem(target) === T0;
+    throw new MoveStop(`the copy of ${name} failed its check after removal; its text was written back to ${target}${ok ? '' : ' (and that write did not verify)'}. Every move stopped.`);
+  }
+  let note = '';
+  if(again != null){
+    await archiveTextVerified(name, again, 'reappeared', false);
+    note = ' (something wrote it again afterwards; that text is kept in the archive and left where it is)';
+  }
+  try{
+    if(moveFault('stateWriteFails')) throw new Error('recording the outcome failed');
+    await archiveWrite(null, { name, phase:'removed', sha256: sha, at: new Date().toISOString() });   // S6 record
+  }catch(e){
+    // Nothing is lost: the verified copy is in the archive. The next start
+    // sees "not in the small store + verified copy" and records it then.
+    return { name, outcome: 'moved and verified; the note saying so did not save and is written at the next start' + note, sha };
+  }
+  return { name, outcome: 'moved and verified' + note, sha };
+}
+
+function onMoveStorageEvent(e){ if(moveRunning && e && MOVE_ITEMS.includes(e.key)) moveEvents.push({ key: e.key, newValue: e.newValue, at: Date.now() }); }
+window.addEventListener('storage', onMoveStorageEvent);
+
+async function runStorageMove(names){
+  names = names || MOVE_ITEMS;
+  if(!Array.isArray(names) || names.some(n => !MOVE_ITEMS.includes(n))) return { ok:false, refused:true, reason:'Only the two set-aside copies can be moved. Nothing was changed.' };
+  if(!trimDone) return { ok:false, refused:true, reason:'The app is still starting. Nothing was changed.' };
+  if(moveRunning) return { ok:false, refused:true, reason:'A move is already running.' };
+  const result = await withJournalToItself(async () => {
+    moveRunning = true; moveEvents = [];
+    const items = [];
+    try{
+      for(const name of names){
+        try{ items.push(await moveOneItem(name)); }
+        catch(e){
+          items.push({ name, outcome: 'not moved: ' + ((e && e.message) || e) });
+          if(e instanceof MoveStop) break;
+        }
+      }
+    } finally { moveRunning = false; }
+    return { ok:true, items };
+  });
+  moveLast = Object.assign({ at: new Date().toISOString() }, result);
+  if(result && result.items) noteProblem('storageMove', result.items.map(i => `${i.name}: ${i.outcome}`).join(' · '));
+  else if(result && result.reason) noteProblem('storageMove', 'Not started: ' + result.reason);
+  try{ drawStorageWarning(); }catch(e){}
+  return result;
+}
+
+// After an interruption (next start): decide from what is stored; finish a
+// removal only inside withJournalToItself; never write an item back here.
+// True only if the archive already exists, so that a start-up with no move
+// ever run creates nothing. A browser that cannot say is treated as "yes".
+async function archiveExists(){
+  try{
+    if(!indexedDB.databases) return true;
+    return (await indexedDB.databases()).some(d => d && d.name === MOVE_DB);
+  }catch(e){ return true; }
+}
+async function resumeStorageMove(){
+  if(!(await archiveExists())) return { ok:true, nothing:true };
+  let states;
+  try{ states = await Promise.all(MOVE_ITEMS.map(archiveState)); }
+  catch(e){ return { ok:false, reason:'the browser database could not be read: ' + ((e && e.message) || e) }; }
+  if(!states.some(Boolean)) return { ok:true, nothing:true };
+  const toFinish = [], notes = [];
+  for(let i = 0; i < MOVE_ITEMS.length; i++){
+    const name = MOVE_ITEMS[i], state = states[i];
+    if(!state) continue;
+    const item = localStorage.getItem(name);
+    const versions = await archiveVersions(name);
+    for(const v of versions) v.okNow = (await sha256Hex(v.text || '')) === v.sha256;
+    const d = moveDecision(item, item == null ? null : await sha256Hex(item), versions, state);
+    if(d.action === 'record-removed'){
+      const keep = versions.find(v => v.sha256 === state.sha256 && v.okNow) || versions.find(v => v.verifiedAt && v.okNow);
+      await archiveWrite(null, { name, phase:'removed', sha256: keep.sha256, at: new Date().toISOString() });
+      notes.push(`${name}: moved (recorded now)`);
+    } else if(d.action === 'remove' || d.action === 'verify-then-remove' || d.action === 'start'){
+      toFinish.push(name);
+    } else if(d.action === 'newer-text' || d.action === 'reappeared'){
+      await archiveTextVerified(name, item, d.action === 'reappeared' ? 'reappeared' : 'storage-event', false);
+      notes.push(`${name}: a different text is in the small store; kept there and copied to the archive`);
+    } else if(d.action === 'damaged'){
+      notes.push(`${name}: NEEDS ATTENTION -- the archive copy failed its check and the item is not in the small store; use the backup file`);
+    }
+  }
+  let finished = null;
+  if(toFinish.length) finished = await runStorageMove(toFinish);
+  if(notes.length) noteProblem('storageMove', notes.join(' · '));
+  return { ok:true, notes, finished };
+}
+
+// ---- Dry run, backup, restore, put back (behind Details) -------------
+async function storageMoveDryRun(){
+  const rows = [];
+  for(const name of MOVE_ITEMS){
+    const text = localStorage.getItem(name);
+    if(text == null){ rows.push({ name, present:false }); continue; }
+    let list = null; try{ const p = JSON.parse(text); list = Array.isArray(p) ? p : null; }catch(e){}
+    rows.push({ name, present:true, chars: text.length, sha256: await sha256Hex(text), isList: !!list, trades: list ? list.length : null });
+  }
+  const pre = retiredPreMayCount();
+  let olderCopy = 'unknown';
+  try{
+    const r = readStepERecord();
+    const txt = localStorage.getItem(JOURNAL_LEGACY_KEY);
+    if(r.state === 'applied' && txt != null) olderCopy = (await journalFingerprint(JSON.parse(txt))) === r.rec.rFp ? 'none seen since 8 Oct' : 'the journal kept from before 8 Oct has CHANGED since';
+  }catch(e){ olderCopy = 'could not be checked'; }
+  return { rows, retiredPreMay: pre, olderCopy, frees: rows.reduce((n, r) => n + (r.present ? r.chars + r.name.length : 0), 0) };
+}
+async function makeSetAsideBackup(){
+  const names = [...MOVE_ITEMS, JOURNAL_LEGACY_KEY];
+  const items = [];
+  for(const name of names){
+    const text = localStorage.getItem(name);
+    items.push({ name, text, chars: text == null ? null : text.length, sha256: text == null ? null : await sha256Hex(text) });
+  }
+  const body = { kind: BACKUP_KIND, createdAt: new Date().toISOString(), items };
+  body.wholeSha256 = await sha256Hex(JSON.stringify(items));
+  return body;
+}
+async function checkSetAsideBackup(file){
+  if(!file || file.kind !== BACKUP_KIND || !Array.isArray(file.items)) return 'that is not a set-aside backup file';
+  if((await sha256Hex(JSON.stringify(file.items))) !== file.wholeSha256) return 'the file does not match its own check (it has been changed or damaged)';
+  for(const it of file.items){
+    if(it.text != null && ((await sha256Hex(it.text)) !== it.sha256 || it.text.length !== it.chars)) return `the copy of ${it.name} in the file does not match its check`;
+  }
+  return null;
+}
+// Writes only into items that are absent; otherwise to a recovered item.
+// Overwrites nothing.
+async function restoreFromSetAsideBackup(file){
+  const bad = await checkSetAsideBackup(file);
+  if(bad) return { ok:false, reason: bad + '. Nothing was written.' };
+  const done = [];
+  for(const it of file.items){
+    if(it.text == null) continue;
+    const now = localStorage.getItem(it.name);
+    if(now === it.text){ done.push(`${it.name}: already identical`); continue; }
+    const target = now == null ? it.name : it.name + '__recovered_' + Date.now();
+    try{ localStorage.setItem(target, it.text); }catch(e){ done.push(`${it.name}: not written (${(e && e.name) || 'no room'})`); continue; }
+    done.push(localStorage.getItem(target) === it.text ? `${it.name}: written to ${target}` : `${it.name}: written to ${target} but did not verify`);
+  }
+  noteProblem('storageMove', 'Put back from the backup file: ' + done.join(' · '));
+  return { ok:true, done };
+}
+// Put back from the archive: the version the move removed, only into an
+// absent item, never overwriting; the archive is left as it is.
+async function putSetAsideCopiesBack(){
+  return withJournalToItself(async () => {
+    const done = [];
+    for(const name of MOVE_ITEMS){
+      const state = await archiveState(name);
+      const versions = await archiveVersions(name);
+      const pick = (state && versions.find(v => v.sha256 === state.sha256)) || null;
+      if(!pick){ done.push(`${name}: nothing to put back`); continue; }
+      if((await sha256Hex(pick.text)) !== pick.sha256){ done.push(`${name}: the archive copy failed its check; use the backup file`); continue; }
+      if(localStorage.getItem(name) != null){ done.push(`${name}: not put back, because the small store already holds it (nothing overwritten)`); continue; }
+      try{ localStorage.setItem(name, pick.text); }catch(e){ done.push(`${name}: not put back (no room)`); continue; }
+      if(localStorage.getItem(name) === pick.text) await archiveWrite(null, { name, phase:'put-back', sha256: pick.sha256, at: new Date().toISOString() });
+      const others = versions.filter(v => v.sha256 !== pick.sha256).length;
+      done.push((localStorage.getItem(name) === pick.text ? `${name}: put back` : `${name}: put back but did not verify`) + (others ? ` (${others} other kept text(s) in the archive)` : ''));
+    }
+    noteProblem('storageMove', 'Put the set-aside copies back: ' + done.join(' · '));
+    return { ok:true, done };
+  });
+}
+
+function storageMoveLine(){
+  const p = readProblem('storageMove');
+  return 'storage move: ' + (p ? `${p.text} (${new Date(p.at).toLocaleString()})` : 'not run');
+}
+async function renderStorageMoveBox(message){
+  const box = document.getElementById('storageMoveBox');
+  if(!box) return;
+  let dry;
+  try{ dry = await storageMoveDryRun(); }catch(e){ dry = null; }
+  const kb = n => Math.round(n / 1024) + 'k';
+  const rows = dry ? dry.rows.map(r => r.present
+      ? `${r.name}: ${kb(r.chars)}, ${r.isList ? r.trades + ' trades' : 'NOT a readable list'}, check ${r.sha256.slice(0, 12)}`
+      : `${r.name}: not in the small store`).join('<br>') : 'could not be read';
+  box.innerHTML =
+    `<div style="font-weight:600; color:var(--text); margin-bottom:6px;">Storage move (test run: nothing is changed by looking)</div>`
+    + `<div style="margin-bottom:6px;">${rows}</div>`
+    + (dry ? `<div style="margin-bottom:6px;">would free ${kb(dry.frees)} · journal kept from before 8 Oct: ${dry.retiredPreMay == null ? 'could not be read' : dry.retiredPreMay + ' trade(s) before 1 May'} · older copy: ${escapeHtml(dry.olderCopy)}</div>` : '')
+    + (message ? `<div style="margin-bottom:8px; color:var(--text);">${escapeHtml(message)}</div>` : '')
+    + `<button class="secondary" onclick="storageMoveSaveBackup()" style="width:100%;">Save a copy of the set-aside items</button>`
+    + `<button class="secondary" onclick="storageMoveRun()" style="width:100%; margin-top:6px;"${moveBackupAt ? '' : ' disabled'}>Move the set-aside copies</button>`
+    + `<button class="secondary" onclick="storageMovePutBack()" style="width:100%; margin-top:6px;">Put the set-aside copies back</button>`
+    + `<input type="file" id="storageMoveFile" accept=".json,application/json" style="display:none" onchange="storageMoveFilePicked(this)">`
+    + `<button class="secondary" onclick="document.getElementById('storageMoveFile').click()" style="width:100%; margin-top:6px;">Put back from the backup file</button>`;
+}
+async function storageMoveSaveBackup(){
+  const body = await makeSetAsideBackup();
+  const blob = new Blob([JSON.stringify(body)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'strat-journal-set-aside-backup-' + body.createdAt.slice(0, 16).replace(/[:T]/g, '-') + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  moveBackupAt = Date.now();
+  renderStorageMoveBox('A copy was handed to your phone to save. Keep it until the move is finished. Then close every other Safari tab before moving.');
+}
+async function storageMoveRun(){
+  if(!moveBackupAt){ renderStorageMoveBox('Save a copy first.'); return; }
+  renderStorageMoveBox('Moving…');
+  const r = await runStorageMove();
+  renderStorageMoveBox(r.items ? r.items.map(i => `${i.name}: ${i.outcome}`).join(' · ') : r.reason);
+  renderDashboard();
+}
+async function storageMovePutBack(){
+  const r = await putSetAsideCopiesBack();
+  renderStorageMoveBox(r.done ? r.done.join(' · ') : r.reason);
+}
+async function storageMoveFilePicked(input){
+  const f = input && input.files && input.files[0];
+  if(!f) return;
+  input.value = '';
+  let parsed;
+  try{ parsed = JSON.parse(await f.text()); }catch(e){ renderStorageMoveBox('That file could not be read. Nothing was written.'); return; }
+  const r = await restoreFromSetAsideBackup(parsed);
+  renderStorageMoveBox(r.done ? r.done.join(' · ') : r.reason);
+}
 
 function showView(name){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -4066,6 +4663,9 @@ function editTrade(id){
     o.classList.toggle('sel', o.dataset.v === selectedStrat);
   });
 
+  document.getElementById('f_entryTimeframe').value = trade.entryTimeframe || '';
+  document.getElementById('f_formationTimeframe').value = trade.formationTimeframe || '';
+
   const isBroadening = !!trade.offBroadeningFormation;
   document.getElementById('f_broadening').value = isBroadening ? 'true' : 'false';
   document.getElementById('broadeningToggle').classList.toggle('sel', isBroadening);
@@ -4172,6 +4772,8 @@ function saveTrade(){
   const trade = {
     id: editingTradeId || Date.now(),
     ticker, dir, strat: selectedStrat, play: selectedPlay || null,
+    entryTimeframe: document.getElementById('f_entryTimeframe').value || null,
+    formationTimeframe: document.getElementById('f_formationTimeframe').value || null,
     offBroadeningFormation: document.getElementById('f_broadening').value === 'true',
     entryDate: document.getElementById('f_entryDate').value,
     entryTime: document.getElementById('f_entryTime').value,
@@ -4268,6 +4870,8 @@ function saveTrade(){
   selectedStrat = null;
   selectedPlay = null;
   document.getElementById('f_play').value = '';
+  document.getElementById('f_entryTimeframe').value = '';
+  document.getElementById('f_formationTimeframe').value = '';
   document.getElementById('f_broadening').value = 'false';
   document.getElementById('broadeningToggleLabel').textContent = 'Off Broadening Formation: No';
   currentTf = {};
@@ -4454,6 +5058,10 @@ function renderDashboard(){
   // that must happen cannot sit downstream of one that can fail.
   try{ drawSchwabReminder(); }catch(e){}
   refreshSchwabReminder().catch(()=>{});
+  refreshPurchasesWaiting().catch(()=>{});
+  try{ drawStorageWarning(); }catch(e){}
+  // The eight features (2 Dec 2026). Their own attempt and their own catch.
+  try{ fxRenderHome(); }catch(e){}
   // Newest first, by when each trade CLOSED — the same order the Journal
   // uses. This was `loadTrades()` with no sort at all, which is not an
   // order, it is the order things happen to sit in storage. Imports add at
@@ -5171,11 +5779,13 @@ function renderJournal(){
       <div class="tc-badges">
         ${setupBadge}
         ${playBadge}
+        ${timeframeBadge(t)}
         ${ftfcBadge}
         ${broadeningBadge}
         ${sourceBadge}
         <span class="badge ${String(t.winLoss||'').toLowerCase()}">${escapeHtml(t.winLoss||'')}</span>
       </div>
+      ${stepOneBlock(t)}
       <div class="tc-details">
         <div>Entry: ${t.entryDate||''} ${t.entryTime||''}</div>
         <div>Exit: ${t.exitDate||''} ${t.exitTime||''}</div>
@@ -5191,9 +5801,11 @@ function renderJournal(){
       <div class="tc-actions">
         ${((t.replayData && t.replayData.candles) || []).length ? `<button class="tc-replay" onclick="openReplayById('${t.id}')">▶ Replay</button>` : ''}
         ${(t.video && t.video.r2Key) ? `<button class="tc-video" onclick="openVideoById('${t.id}')">▶ Recording</button>` : ''}
+        ${t.optExit != null ? `<button onclick="fxToggleReviewPanel(this)">☰ Review</button>` : ''}
         <button onclick="editTrade('${t.id}')">✎ Edit</button>
         <button class="tc-del" onclick="deleteTrade('${t.id}')">🗑 Delete</button>
       </div>
+      ${t.optExit != null ? `<div class="fx-review-wrap" style="display:none;">${fxReviewHtml(t)}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -5201,6 +5813,315 @@ function renderJournal(){
 function openReplayById(id){
   const trade = loadTrades().find(t=>String(t.id)===String(id));
   if(trade) openReplay(trade);
+}
+
+// ===== JOURNAL FEATURES (owner, 2 Dec 2026: "All 8") =====================
+// From a review of other journal apps (TradeZella, TraderSync, Edgewonk,
+// Tradervue). Every figure here is worked out on screen from the after-fee
+// profit Schwab's own amounts give (pnlNet, checked daily against the broker
+// ledger). A trade whose pnlNet is not known is LEFT OUT and counted, never
+// treated as $0. The before-fee figure is never mixed in.
+const FX_MISTAKES = [['early', 'Entered early'], ['late', 'Entered late'], ['exitEarly', 'Exited early'],
+  ['heldLong', 'Held too long'], ['noSetup', 'No setup'], ['tooBig', 'Too big'], ['movedStop', 'Moved stop']];
+const FX_FEELINGS = [['calm', 'Calm'], ['confident', 'Confident'], ['rushed', 'Rushed'], ['frustrated', 'Frustrated'], ['fomo', 'Fear of missing out']];
+const FX_NOTES_KEY = 'strat_daily_notes';
+const fxNet = t => (t && t.pnlNet != null && Number.isFinite(Number(t.pnlNet))) ? Math.round(Number(t.pnlNet) * 100) : null;
+const fxMoney = c => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
+const fxColour = c => c > 0 ? 'var(--bull)' : c < 0 ? 'var(--bear)' : 'var(--text-dim)';
+const fxCloseDate = t => t.exitDate || t.entryDate || null;
+const fxCloseKey = t => `${fxCloseDate(t) || ''} ${t.exitTime || t.entryTime || ''} ${String(t.id)}`;
+// Closed trades split into those with a known after-fee figure and the rest.
+function fxClosed(trades){
+  const all = (trades || []).filter(t => t && t.optExit != null);
+  const known = all.filter(t => fxNet(t) != null).sort((a, b) => fxCloseKey(a) < fxCloseKey(b) ? -1 : fxCloseKey(a) > fxCloseKey(b) ? 1 : 0);
+  return { all, known, unknown: all.length - known.length };
+}
+// "won 9 of 20 (45%) · $123.45" -- never a bare percentage.
+function fxWonLine(list){
+  const w = list.filter(t => fxNet(t) > 0).length;
+  const tot = list.reduce((s, t) => s + fxNet(t), 0);
+  return `won ${w} of ${list.length} (${list.length ? Math.round(100 * w / list.length) : 0}%) · <span style="color:${fxColour(tot)}">${fxMoney(tot)}</span>`;
+}
+function fxLeftOut(unknown){
+  return unknown ? `<div style="font-size:11px; color:var(--text-dim); margin-top:6px;">${unknown} closed trade${unknown === 1 ? '' : 's'} left out: the money after fees is not known yet.</div>` : '';
+}
+function fxRows(groups){
+  return groups.map(([label, list]) => `<div style="display:flex; justify-content:space-between; gap:8px; font-size:12.5px; padding:4px 0; border-bottom:1px solid var(--border);">
+    <span>${escapeHtml(label)}</span><span class="num">${list.length ? fxWonLine(list) : '<span style="color:var(--text-dim)">no trades yet</span>'}</span></div>`).join('');
+}
+
+// ---- 1. Calendar -----------------------------------------------------------
+let fxCalMonth = null, fxCalDay = null;
+function fxDayTotals(known){
+  const m = new Map();
+  for(const t of known){ const d = fxCloseDate(t); if(!d) continue; const e = m.get(d) || { cents: 0, trades: [] }; e.cents += fxNet(t); e.trades.push(t); m.set(d, e); }
+  return m;
+}
+function fxMonthShift(ym, n){ const [y, mo] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); }
+function fxCalendarHtml(trades){
+  const { known, unknown } = fxClosed(trades);
+  const days = fxDayTotals(known);
+  if(!fxCalMonth){
+    const last = known.length ? fxCloseDate(known[known.length - 1]) : null;
+    fxCalMonth = (last || new Date().toISOString()).slice(0, 7);
+  }
+  const [y, mo] = fxCalMonth.split('-').map(Number);
+  const first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
+  const nDays = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const name = new Date(Date.UTC(y, mo - 1, 15)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  let monthCents = 0, monthTrades = 0;
+  const cells = [];
+  for(let i = 0; i < first; i++) cells.push('<div></div>');
+  for(let d = 1; d <= nDays; d++){
+    const key = `${fxCalMonth}-${String(d).padStart(2, '0')}`;
+    const e = days.get(key);
+    if(e){ monthCents += e.cents; monthTrades += e.trades.length; }
+    const sel = fxCalDay === key ? 'outline:1px solid var(--gold);' : '';
+    cells.push(`<div onclick="fxPickDay('${key}')" style="cursor:${e ? 'pointer' : 'default'}; ${sel} border-radius:6px; padding:3px 2px; min-height:38px; background:${e ? (e.cents > 0 ? 'var(--bull-dim)' : e.cents < 0 ? 'var(--bear-dim)' : 'var(--panel)') : 'transparent'};">
+      <div style="font-size:10px; color:var(--text-dim);">${d}</div>
+      ${e ? `<div class="num" style="font-size:9.5px; color:${fxColour(e.cents)};">${fxMoney(e.cents).replace('.00', '')}</div>` : ''}</div>`);
+  }
+  const picked = fxCalDay && days.get(fxCalDay);
+  return `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <button class="secondary" style="margin:0; width:auto; padding:4px 10px;" onclick="fxCalMove(-1)">‹</button>
+      <div style="font-size:13px;">${name} · <span class="num" style="color:${fxColour(monthCents)}">${fxMoney(monthCents)}</span> <span style="color:var(--text-dim); font-size:11px;">(${monthTrades} trade${monthTrades === 1 ? '' : 's'})</span></div>
+      <button class="secondary" style="margin:0; width:auto; padding:4px 10px;" onclick="fxCalMove(1)">›</button></div>
+    <div style="display:grid; grid-template-columns:repeat(7,1fr); gap:3px; text-align:center;">
+      ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<div style="font-size:10px; color:var(--text-dim);">${x}</div>`).join('')}${cells.join('')}</div>
+    ${picked ? `<div style="margin-top:10px; font-size:12px;"><b>${fxCalDay}</b> · <span style="color:${fxColour(picked.cents)}">${fxMoney(picked.cents)}</span>${picked.trades.map(t =>
+      `<div style="padding:3px 0; border-bottom:1px solid var(--border);">${escapeHtml(t.ticker || '?')} ${escapeHtml(t.dir || '')} ${escapeHtml(t.entryTime || '')}→${escapeHtml(t.exitTime || '')} · <span class="num" style="color:${fxColour(fxNet(t))}">${fxMoney(fxNet(t))}</span>${t.play ? ' · ' + escapeHtml(t.play) : ''}</div>`).join('')}</div>` : ''}
+    ${fxLeftOut(unknown)}`;
+}
+function fxCalMove(n){ fxCalMonth = fxMonthShift(fxCalMonth, n); fxCalDay = null; fxRenderHome(); }
+function fxPickDay(key){ fxCalDay = fxCalDay === key ? null : key; fxRenderHome(); }
+
+// ---- 2. Money over time ------------------------------------------------------
+// The running after-fee total in closing order, and the largest drop from a
+// high point (peak to the lowest point after it).
+function fxEquity(known){
+  let run = 0, peak = 0, peakAt = null, dd = { cents: 0, from: null, to: null };
+  const pts = [{ cents: 0, t: null }];
+  for(const t of known){
+    run += fxNet(t);
+    pts.push({ cents: run, t });
+    if(run > peak){ peak = run; peakAt = t; }
+    if(peak - run > dd.cents) dd = { cents: peak - run, from: peakAt, to: t };
+  }
+  return { pts, total: run, dd };
+}
+function fxEquityHtml(trades){
+  const { known, unknown } = fxClosed(trades);
+  if(!known.length) return '<div class="empty">Once trades close, your running total after fees shows here.</div>';
+  const { pts, total, dd } = fxEquity(known);
+  const W = 320, H = 120, P = 6;
+  const vals = pts.map(p => p.cents), lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+  const x = i => P + (W - 2 * P) * (pts.length === 1 ? 0 : i / (pts.length - 1));
+  const yv = c => H - P - (H - 2 * P) * (c - lo) / span;
+  const line = pts.map((p, i) => `${x(i).toFixed(1)},${yv(p.cents).toFixed(1)}`).join(' ');
+  const zero = yv(0);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;" role="img" aria-label="Running total after fees">
+      <line x1="${P}" x2="${W - P}" y1="${zero}" y2="${zero}" stroke="var(--border)" stroke-dasharray="3 3"/>
+      <polyline points="${line}" fill="none" stroke="${total >= 0 ? 'var(--bull)' : 'var(--bear)'}" stroke-width="2"/></svg>
+    <div style="font-size:12.5px; margin-top:6px;">Running total after fees: <span class="num" style="color:${fxColour(total)}">${fxMoney(total)}</span> over ${known.length} trade${known.length === 1 ? '' : 's'}.</div>
+    <div style="font-size:12.5px; margin-top:2px;">Biggest drop from a high point: ${dd.cents ? `<span class="num" style="color:var(--bear)">${fxMoney(-dd.cents)}</span>${dd.from ? ' from ' + escapeHtml(fxCloseDate(dd.from) || '') : ' from the start'} to ${escapeHtml(fxCloseDate(dd.to) || '')}` : 'none yet'}.</div>
+    ${fxLeftOut(unknown)}`;
+}
+
+// ---- 3. Key numbers ------------------------------------------------------------
+const FX_TIME_BUCKETS = [['9:30–10:00', 570, 600], ['10:00–11:00', 600, 660], ['11:00–12:00', 660, 720], ['12:00–2:00', 720, 840], ['2:00–4:00', 840, 960]];
+function fxMinutes(hhmm){ const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function fxKeyNumbers(known){
+  const wins = known.filter(t => fxNet(t) > 0), losses = known.filter(t => fxNet(t) < 0);
+  const won = wins.reduce((s, t) => s + fxNet(t), 0), lost = losses.reduce((s, t) => s + fxNet(t), 0);
+  const days = [...fxDayTotals(known).entries()];
+  const best = days.length ? days.reduce((a, b) => b[1].cents > a[1].cents ? b : a) : null;
+  const worst = days.length ? days.reduce((a, b) => b[1].cents < a[1].cents ? b : a) : null;
+  return {
+    average: known.length ? Math.round(known.reduce((s, t) => s + fxNet(t), 0) / known.length) : null,
+    profitFactor: losses.length ? won / Math.abs(lost) : null, wins: wins.length, losses: losses.length,
+    best, worst,
+  };
+}
+function fxKeyNumbersHtml(trades){
+  const { known, unknown } = fxClosed(trades);
+  if(!known.length) return '<div class="empty">Once trades close, the key numbers show here.</div>';
+  const k = fxKeyNumbers(known);
+  const pf = k.profitFactor == null ? 'no losing trades yet' : `for every $1 lost, $${k.profitFactor.toFixed(2)} won`;
+  const byTime = FX_TIME_BUCKETS.map(([label, a, b]) => [label, known.filter(t => { const m = fxMinutes(t.entryTime); return m != null && m >= a && m < b; })]);
+  const noTime = known.filter(t => { const m = fxMinutes(t.entryTime); return m == null || m < 570 || m >= 960; });
+  if(noTime.length) byTime.push(['Time not known / outside 9:30–4', noTime]);
+  const WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const byDay = WD.map((w, i) => [w, known.filter(t => t.entryDate && new Date(t.entryDate + 'T12:00:00Z').getUTCDay() === i + 1)]);
+  return `<div style="font-size:12.5px; line-height:1.6;">
+      Average trade after fees: <span class="num" style="color:${fxColour(k.average)}">${fxMoney(k.average)}</span><br>
+      Wins against losses: ${pf}<br>
+      Best day: ${k.best ? `${escapeHtml(k.best[0])} <span class="num" style="color:${fxColour(k.best[1].cents)}">${fxMoney(k.best[1].cents)}</span>` : '—'} ·
+      Worst day: ${k.worst ? `${escapeHtml(k.worst[0])} <span class="num" style="color:${fxColour(k.worst[1].cents)}">${fxMoney(k.worst[1].cents)}</span>` : '—'}</div>
+    <div style="margin-top:10px; font-size:11px; color:var(--text-dim);">By time you got in (New York)</div>${fxRows(byTime)}
+    <div style="margin-top:10px; font-size:11px; color:var(--text-dim);">By day of the week</div>${fxRows(byDay)}
+    <div style="font-size:11px; color:var(--text-dim); margin-top:6px;">Each line is its own group, so they do not add up to 100%.</div>
+    ${fxLeftOut(unknown)}`;
+}
+
+// ---- 4, 5, 6. Your review of a trade ----------------------------------------
+// His answers only; nothing machine-written ever sets these. Saved through
+// commitTradeChanges, which writes ONLY the changed field onto the journal as
+// it is at that moment and refuses to write onto one it cannot read.
+function fxReviewHtml(t){
+  const id = String(t.id).replace(/'/g, '');
+  const mine = Array.isArray(t.mistakes) ? t.mistakes : [];
+  const chip = (on, label, call) => `<span onclick="${call}" style="display:inline-block; margin:2px 4px 2px 0; padding:3px 8px; border-radius:12px; font-size:11.5px; cursor:pointer; border:1px solid ${on ? 'var(--gold)' : 'var(--border)'}; color:${on ? 'var(--gold-lite)' : 'var(--text-dim)'};">${escapeHtml(label)}</span>`;
+  return `<div class="fx-review" style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
+    <div style="font-size:11px; color:var(--text-dim);">Mistakes (tap any that applied)</div>
+    ${FX_MISTAKES.map(([k, l]) => chip(mine.includes(k), l, `fxToggleMistake('${id}','${k}')`)).join('')}
+    <div style="font-size:11px; color:var(--text-dim); margin-top:6px;">Did you follow your play's rules?</div>
+    ${chip(t.rulesFollowed === true, 'Yes', `fxSetRules('${id}',true)`)}${chip(t.rulesFollowed === false, 'No', `fxSetRules('${id}',false)`)}
+    <div style="font-size:11px; color:var(--text-dim); margin-top:6px;">How did you feel?</div>
+    ${FX_FEELINGS.map(([k, l]) => chip(t.feeling === k, l, `fxSetFeeling('${id}','${k}')`)).join('')}
+    <div class="fx-review-msg" style="font-size:11px; color:var(--bear); margin-top:4px;"></div></div>`;
+}
+function fxSaveReview(id, change){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  if(!t) return { ok: false, reason: 'That trade is no longer in the journal.' };
+  const before = snapshotTrade(t);
+  const after = Object.assign(snapshotTrade(t), change);
+  for(const k of Object.keys(change)) if(change[k] === undefined) delete after[k];
+  const r = commitTradeChanges([{ before, after }], []);
+  if(r && r.ok === false){ try{ alert(r.reason || 'That could not be saved.'); }catch(e){} return r; }
+  try{ renderJournal(); }catch(e){}
+  try{ fxRenderHome(); }catch(e){}
+  return r;
+}
+function fxToggleMistake(id, key){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  if(!t) return;
+  const cur = Array.isArray(t.mistakes) ? t.mistakes.slice() : [];
+  const next = cur.includes(key) ? cur.filter(k => k !== key) : cur.concat([key]);
+  return fxSaveReview(id, { mistakes: next.length ? next : undefined });
+}
+function fxSetRules(id, val){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  if(!t) return;
+  return fxSaveReview(id, { rulesFollowed: t.rulesFollowed === val ? undefined : val });
+}
+function fxSetFeeling(id, key){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  if(!t) return;
+  return fxSaveReview(id, { feeling: t.feeling === key ? undefined : key });
+}
+function fxToggleReviewPanel(btn){
+  const card = btn.closest('.trade-card');
+  const panel = card && card.querySelector('.fx-review-wrap');
+  if(panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+}
+function fxBreakdownHtml(trades){
+  const { known, unknown } = fxClosed(trades);
+  if(!known.length) return '<div class="empty">Once trades close and you review them, this shows what each habit costs.</div>';
+  const mistakes = FX_MISTAKES.map(([k, l]) => [l, known.filter(t => Array.isArray(t.mistakes) && t.mistakes.includes(k))]);
+  mistakes.push(['No mistake tagged', known.filter(t => !Array.isArray(t.mistakes) || !t.mistakes.length)]);
+  const rules = [['Followed your rules', known.filter(t => t.rulesFollowed === true)], ['Did not follow them', known.filter(t => t.rulesFollowed === false)], ['Not answered', known.filter(t => t.rulesFollowed !== true && t.rulesFollowed !== false)]];
+  const feel = FX_FEELINGS.map(([k, l]) => [l, known.filter(t => t.feeling === k)]);
+  feel.push(['Not answered', known.filter(t => !FX_FEELINGS.some(([k]) => k === t.feeling))]);
+  return `<div style="font-size:11px; color:var(--text-dim);">What each mistake cost (a trade can carry more than one)</div>${fxRows(mistakes)}
+    <div style="margin-top:10px; font-size:11px; color:var(--text-dim);">Following your rules</div>${fxRows(rules)}
+    <div style="margin-top:10px; font-size:11px; color:var(--text-dim);">How you felt</div>${fxRows(feel)}
+    <div style="font-size:11px; color:var(--text-dim); margin-top:6px;">Tag a trade with "Review" on its card in the Journal.</div>
+    ${fxLeftOut(unknown)}`;
+}
+
+// ---- 7. Daily notes -------------------------------------------------------------
+const FX_NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+function fxToday(){ return FX_NY.format(new Date()); }
+function fxReadNotes(){ try{ const n = JSON.parse(localStorage.getItem(FX_NOTES_KEY) || '{}'); return n && typeof n === 'object' && !Array.isArray(n) ? n : {}; }catch(e){ return null; } }
+// Saves one day's note into the notes item as it is NOW (read fresh), so two
+// open copies of the app cannot wipe each other's other days. An unreadable
+// notes item is never overwritten.
+function fxSaveNote(field){
+  const box = document.getElementById(field === 'plan' ? 'fxNotePlan' : 'fxNoteReview');
+  const msg = document.getElementById('fxNoteMsg');
+  const notes = fxReadNotes();
+  if(notes === null){ if(msg) msg.textContent = 'Your daily notes could not be read on this phone, so nothing was saved (your earlier notes are untouched).'; return false; }
+  const day = fxToday();
+  const e = Object.assign({}, notes[day] || {});
+  e[field] = box ? box.value : '';
+  e.savedAt = new Date().toISOString();
+  notes[day] = e;
+  try{ localStorage.setItem(FX_NOTES_KEY, JSON.stringify(notes)); if(msg) msg.textContent = 'Saved.'; return true; }
+  catch(err){ if(msg) msg.textContent = 'There is no room on this phone to save that note. Nothing else was changed.'; return false; }
+}
+function fxNotesHtml(){
+  const notes = fxReadNotes();
+  if(notes === null) return '<div class="empty">Your daily notes could not be read on this phone.</div>';
+  const day = fxToday(), e = notes[day] || {};
+  const past = Object.keys(notes).filter(d => d !== day).sort().reverse().slice(0, 14);
+  return `<label style="font-size:11px; color:var(--text-dim);">Plan before the open (${day})</label>
+    <textarea id="fxNotePlan" onblur="fxSaveNote('plan')" placeholder="What you are watching, your levels, what you will and will not take...">${escapeHtml(e.plan || '')}</textarea>
+    <label style="font-size:11px; color:var(--text-dim); margin-top:6px;">Review after the close</label>
+    <textarea id="fxNoteReview" onblur="fxSaveNote('review')" placeholder="What went well, what did not, what to do differently...">${escapeHtml(e.review || '')}</textarea>
+    <div id="fxNoteMsg" style="font-size:11px; color:var(--text-dim); margin-top:4px;"></div>
+    ${past.map(d => `<details style="margin-top:6px; font-size:12px;"><summary>${escapeHtml(d)}</summary>
+      ${notes[d].plan ? `<div style="margin-top:4px;"><b>Plan:</b> ${escapeHtml(notes[d].plan)}</div>` : ''}
+      ${notes[d].review ? `<div style="margin-top:4px;"><b>Review:</b> ${escapeHtml(notes[d].review)}</div>` : ''}</details>`).join('')}`;
+}
+
+// ---- Drawing the Home cards ------------------------------------------------------
+function fxRenderHome(){
+  const trades = loadTrades();
+  const put = (id, fn) => { const el = document.getElementById(id); if(!el) return; try{ el.innerHTML = fn(trades); }catch(e){ el.innerHTML = '<div class="empty">This could not be drawn: ' + escapeHtml((e && e.message) || String(e)) + '</div>'; } };
+  put('fxCalendar', fxCalendarHtml);
+  put('fxEquity', fxEquityHtml);
+  put('fxKeyNumbers', fxKeyNumbersHtml);
+  put('fxBreakdown', fxBreakdownHtml);
+  const n = document.getElementById('fxNotes');
+  // Never redrawn while he is typing in it.
+  if(n && !(document.activeElement && n.contains(document.activeElement))) put('fxNotes', () => fxNotesHtml());
+}
+
+// ---- 8. Ask the AI about your journal -------------------------------------------
+// What the AI is given: the facts of each trade and his own review of it,
+// never pictures or chart bars. Money is the after-fee figure only.
+function fxCompactForAi(trades){
+  return trades.filter(t => t && t.optExit != null).map(t => ({
+    date: t.entryDate, closed: fxCloseDate(t), in: t.entryTime || null, out: t.exitTime || null,
+    ticker: t.ticker, dir: t.dir, play: t.play || null, combo: t.strat || null,
+    ftfcDirection: t.ftfcDirection || null, ftfcRun: t.ftfcRun ?? null, ftfcAgreed: t.ftfcConfirmed ?? null,
+    realizedRR: t.realizedRR ?? null, rrPlanned: t.rrPlanned ?? null, contracts: t.contracts || 1,
+    afterFees: t.pnlNet ?? null, mistakes: Array.isArray(t.mistakes) ? t.mistakes : [],
+    rulesFollowed: t.rulesFollowed ?? null, feeling: t.feeling || null,
+    notes: (t.notes || '').slice(0, 300) || null,
+  }));
+}
+let fxAskBusy = false;
+async function fxAsk(){
+  const q = (document.getElementById('fxAskBox') || {}).value || '';
+  const out = document.getElementById('fxAskAnswer');
+  const url = backendUrl();
+  if(!q.trim()){ out.textContent = 'Type a question first.'; return; }
+  if(!url){ out.textContent = 'The app is not connected to its service, so the AI cannot be asked.'; return; }
+  if(fxAskBusy) return;
+  fxAskBusy = true;
+  out.textContent = 'Asking…';
+  try{
+    const r = await fetch(url + '/ai/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q.trim().slice(0, 1000), trades: fxCompactForAi(loadTrades()) }) });
+    if(r.status === 404){ out.textContent = 'The service is an older build that cannot answer questions yet.'; return; }
+    if(r.status === 401 || r.status === 403){ out.textContent = 'The service refused the app key.'; return; }
+    const j = await r.json().catch(() => null);
+    if(!r.ok || !j || !j.id){ out.textContent = 'The service could not start the question' + (j && j.reason ? ': ' + j.reason : ` (${r.status}).`); return; }
+    // The answer is collected, not waited on: a phone does not hold a
+    // connection open while an AI thinks.
+    for(let i = 0; i < 60; i++){
+      await new Promise(ok => setTimeout(ok, 3000));
+      let s;
+      try{ const rr = await fetch(url + '/ai/ask/' + encodeURIComponent(j.id)); s = await rr.json(); }
+      catch(e){ continue; }
+      if(s.status === 'done'){ out.innerHTML = escapeHtml(s.answer || '').replace(/\n/g, '<br>'); return; }
+      if(s.status === 'failed'){ out.textContent = 'The AI could not answer: ' + (s.reason || 'no reason was given'); return; }
+    }
+    out.textContent = 'The AI is taking longer than three minutes. Try again in a little while.';
+  }catch(e){
+    out.textContent = 'Could not reach the service (' + ((e && e.message) || e) + ').';
+  }finally{ fxAskBusy = false; }
 }
 
 // ---- AI Analyst ----
@@ -5274,8 +6195,16 @@ async function runAnalysis(){
 // three plays were added later, and every trade already carrying a combo
 // was quietly treated as finished. Both are now asked for, and each is
 // written on its own.
+// STEP 1: only trades read under the new rule (they carry setupReading) are
+// read again, and only when their reading could not finish. Every older trade
+// is left exactly as it is until re-reading them is authorised (L1-a): the old
+// reading was shown the minutes AFTER the entry.
+const RETRY_OUTCOMES = ['waiting-for-data', 'unreachable', 'daily-limit'];
+function newRuleTrade(t){ return !!(t && t.setupReading); }
 function needsClassifying(t){
-  return !t.strat || !t.play;
+  if(!newRuleTrade(t) || t.setupReading.pendingOwner) return false;
+  if(t.setupReading.outcome === 'confirmed-by-owner') return false;
+  return RETRY_OUTCOMES.includes(t.setupReading.outcome) && (!t.strat || !t.play);
 }
 
 // How many times the AI has already looked at this trade and come back
@@ -5534,8 +6463,13 @@ function readProblem(which){
 // the moment the request is made.
 async function tradeForClassifying(t){
   const trimmed = { ...t };
+  // Step 1: only bars that STARTED before the entry minute. The last fifteen
+  // of the replay window were all after the entry for 110 of his 111 trades.
   const candles = (t.replayData && t.replayData.candles) || [];
-  trimmed.replayData = candles.length ? { candles: candles.slice(-15) } : null;
+  const entry = Number(t.entryTimestamp);
+  const minuteStart = Number.isFinite(entry) ? Math.floor(entry / 60000) * 60000 : null;
+  const before = minuteStart == null ? [] : candles.filter(c => Number.isFinite(c.datetime) && c.datetime < minuteStart).slice(-30);
+  trimmed.replayData = before.length ? { candles: before } : null;
   delete trimmed.chartDrawings;   // his own drawings, never read by the classifier
   for(const field of ['shotEntry','shotMid','shotExit']){
     if(!t[field]){ trimmed[field] = null; continue; }
@@ -5601,11 +6535,18 @@ async function collectReadings(){
     awaitingAnswer.delete(String(id));
     const idx = live.findIndex(t => String(t.id) === String(id));
     if(idx === -1) continue;
+    const reading = result.setupReading || null;
     // Counted as looked at whatever came back, so a trade the AI cannot
-    // call stops being asked about instead of going round for ever.
-    live[idx].classifyTries = classifyTriesOf(live[idx]) + 1;
+    // call stops being asked about instead of going round for ever. Step 1:
+    // "the bars are not out yet" is not a look, and does not use a try.
+    if(!(reading && reading.outcome === 'waiting-for-data')) live[idx].classifyTries = classifyTriesOf(live[idx]) + 1;
     changed = true;
-    if(result.strategy && !live[idx].strat){
+    // Step 1: the new reading is kept on the trade, beside anything he
+    // confirmed -- never over his confirmation.
+    const hisConfirm = live[idx].setupReading && live[idx].setupReading.outcome === 'confirmed-by-owner';
+    if(reading && !hisConfirm) live[idx].setupReading = reading;
+    if(result.strategy && !live[idx].strat && !hisConfirm){
+      live[idx].stratTimeframe = result.stratTimeframe || null;
       live[idx].strat = result.strategy;
       live[idx].stratConfidence = result.confidence;
       live[idx].stratReasoning = result.reasoning;
@@ -5631,6 +6572,247 @@ async function collectReadings(){
   if(changed){ saveTrades(live); renderDashboard(); renderJournal(); }
   if(wrote) log('syncLog', `${wrote} setup/play answer(s) collected.`);
   return ids.length;
+}
+
+// ======================================================================
+// STEP 1 ON THE TRADE CARD (authorised 15 Nov 2026: "I authorize Step 1
+// implementation"; design approved 14 Nov). Shown ONLY on trades read under
+// the new rule (they carry setupReading): every older trade looks and stays
+// exactly as it was.
+//  - his timeframe as a label;
+//  - when he named the timeframe: the combo measured on THAT chart, to
+//    confirm (Yes / Pick another);
+//  - when no pop-up answer arrived: the same question the pop-up asks.
+// ======================================================================
+const S1_TIMEFRAMES = ['1m','3m','5m','15m','30m','1H','2H','4H','Daily','Weekly','Monthly','3 Month','6 Month','Yearly'];
+const S1_PLAYS = ['Broadening Formation Scalp','FTFC Direction Play','2s Turning Into 3s','None of these'];
+const S1_COMBOS = ['2-1-2 Continuation','2-1-2 Reversal','3-1-2 Reversal','2-2 Continuation','2-2 Reversal','3-2-2 Reversal','1-2-2 Rev Strat','1 Bar Rev Strat','PMG'];
+const s1Card = {};      // per trade id: { pick:true, msg, kind, play, timeframe, formation }
+if(self.StratAnswer) self.StratAnswer.configure({ url: () => backendUrl(), key: () => appKey() });
+
+function timeframeBadge(t){
+  if(!t.entryTimeframe) return '';
+  return `<span class="badge" style="background:var(--panel); color:var(--text); border:1px solid var(--border);">⏱ ${escapeHtml(t.entryTimeframe)}${t.formationTimeframe ? ' (formation ' + escapeHtml(t.formationTimeframe) + ')' : ''}</span>`;
+}
+
+function s1Chips(id, list, selected, fn){
+  return `<div class="chips" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">` + list.map(v =>
+    `<button type="button" class="s1chip${v === selected ? ' sel' : ''}" onclick="${fn}('${escapeHtml(String(id))}', '${escapeHtml(v)}')">${escapeHtml(v)}</button>`).join('') + `</div>`;
+}
+const s1Color = kind => kind === 'ok' ? '#7FE0B2' : kind === 'warn' ? '#F2CE63' : '#FF9A93';
+function s1Msg(id){
+  const st = s1Card[id];
+  return `<div class="s1msg" style="margin-top:8px; font-size:12.5px; color:${s1Color(st && st.kind)};">${st && st.msg ? escapeHtml(st.msg) : ''}</div>`;
+}
+// A refusal is written into the box already on screen. Redrawing the list
+// could not show it when the journal itself could not be read (the list
+// would come back empty and the message with it).
+function s1Refused(id, reason){
+  s1Card[id] = Object.assign({}, s1Card[id] || {}, { msg: 'Not saved -- ' + (reason || 'the journal could not be written.') + ' Tap again.', kind: 'bad' });
+  const el = document.querySelector('#s1box-' + CSS.escape(String(id)) + ' .s1msg');
+  if(el){ el.textContent = s1Card[id].msg; el.style.color = s1Color('bad'); }
+  else renderJournal();
+}
+
+function stepOneBlock(t){
+  const r = t.setupReading;
+  if(!r) return '';
+  const id = String(t.id);
+  const st = s1Card[id] || {};
+  const box = (inner) => `<div class="s1box" id="s1box-${escapeHtml(id)}" style="margin:10px 0 4px; border:1px solid #7A5E14; border-radius:10px; padding:10px 12px; background:#1a1608; font-size:13px; line-height:1.5;">${inner}${s1Msg(id)}</div>`;
+  // He already confirmed or chose the setup: nothing to ask.
+  if(r.outcome === 'confirmed-by-owner' || his(t, 'strat')) return st.msg ? box('') : '';
+  if(t.entryTimeframe){
+    const tf = t.entryTimeframe;
+    const here = ((r.candidates || []).filter(c => c.timeframe === tf));
+    const c = here[0] || null;
+    const notes = [];
+    if(c && c.borderline) notes.push('too close to call');
+    if(c && c.orderUnknown) notes.push('which came first is not known');
+    const tfStatus = r.timeframes && r.timeframes[tf] && r.timeframes[tf].status;
+    if(c && !c.confirmed && tfStatus && !['input','confirmed','derived'].includes(tfStatus)) notes.push(tfStatus === 'reconstruction' ? "the app's own reconstruction" : 'unconfirmed');
+    (r.dataNotes || []).forEach(n => { if(/single-exchange|entry minute missing/.test(n)) notes.push(n); });
+    const pick = st.pick ? `<div style="margin-top:8px; font-size:12px; color:var(--text-dim);">Pick the setup on your ${escapeHtml(tf)} chart:</div>` + s1Chips(id, S1_COMBOS, null, 's1PickCombo') : '';
+    if(!r.timeframes){
+      return box(`The setup on your <b style="color:#F2CE63">${escapeHtml(tf)}</b> chart could not be measured${r.dataNotes && r.dataNotes[0] ? ' (' + escapeHtml(r.dataNotes[0]) + ')' : ''}. <button type="button" class="s1chip" onclick="s1StartPick('${escapeHtml(id)}')">Pick it</button>${pick}`);
+    }
+    const head = c
+      ? `On your <b style="color:#F2CE63">${escapeHtml(tf)}</b> chart, the bars into your entry read <span style="font-family:var(--mono); font-weight:700; color:${c.direction === 'bearish' ? 'var(--bear)' : 'var(--bull)'};">${escapeHtml(c.notation || '')}</span>: a <b style="color:#F2CE63">${escapeHtml(c.combo)}</b> (${escapeHtml(c.direction)})${notes.length ? ' [' + escapeHtml(notes.join(', ')) + ']' : ''}. Right?`
+      : `No combo of yours finished on your <b style="color:#F2CE63">${escapeHtml(tf)}</b> chart at your entry.`;
+    return box(head
+      + `<div style="display:flex; gap:8px; margin-top:8px;">${c ? `<button type="button" class="s1chip sel" style="flex:1" onclick="s1Confirm('${escapeHtml(id)}')">Yes</button>` : ''}<button type="button" class="s1chip" style="flex:1" onclick="s1StartPick('${escapeHtml(id)}')">Pick another</button></div>`
+      + `<div style="font-size:11px; color:var(--text-dim); margin-top:5px;">Worked out from full-market prices up to the second you bought. Your chart (Cboe One) can differ by a few cents.</div>`
+      + pick);
+  }
+  // No answer from the pop-up: ask here (his answer, 15 Nov: yes).
+  if(!Array.isArray(t.fills) || !t.fills[0]) return box('The play and timeframe cannot be saved for this trade: it has no broker fill reference.');
+  const bf = st.play === 'Broadening Formation Scalp';
+  const larger = S1_TIMEFRAMES.slice(Math.max(1, S1_TIMEFRAMES.indexOf(st.timeframe) + 1));
+  const ready = st.play && st.timeframe && (!bf || st.formation);
+  return box(`<div style="font-weight:700;">Which play, and which timeframe did you enter on?</div>`
+    + s1Chips(id, S1_PLAYS, st.play, 's1SetPlay')
+    + s1Chips(id, S1_TIMEFRAMES, st.timeframe, 's1SetTimeframe')
+    + (bf ? `<div style="margin-top:8px; font-size:12px; color:var(--text-dim);">Formation drawn on:</div>` + s1Chips(id, larger, st.formation, 's1SetFormation') : '')
+    + `<button type="button" class="s1chip sel" style="margin-top:10px; width:100%;" ${ready ? '' : 'disabled'} onclick="s1SaveAnswer('${escapeHtml(id)}')">Save</button>`);
+}
+
+function s1Set(id, patch){ s1Card[id] = Object.assign({}, s1Card[id] || {}, patch); renderJournal(); }
+function s1SetPlay(id, v){ s1Set(id, { play: v, msg: null }); }
+function s1SetTimeframe(id, v){ const st = s1Card[id] || {}; s1Set(id, { timeframe: v, formation: st.formation && S1_TIMEFRAMES.indexOf(st.formation) > S1_TIMEFRAMES.indexOf(v) ? st.formation : null, msg: null }); }
+function s1SetFormation(id, v){ s1Set(id, { formation: v, msg: null }); }
+function s1StartPick(id){ s1Set(id, { pick: true, msg: null }); }
+
+// Writes onto the journal as it is now; "Saved" only when the write landed.
+function s1Write(id, mutate){
+  const live = loadTrades();
+  const cur = live.find(t => String(t.id) === String(id));
+  if(!cur){
+    let readable = false;
+    try{ readable = Array.isArray(JSON.parse(localStorage.getItem(journalKey()) || '[]')); }catch(e){ readable = false; }
+    return { ok:false, reason: readable ? 'That trade is no longer in your journal.' : 'The journal on this phone could not be read just now. Nothing was lost.' };
+  }
+  const before = snapshotTrade(cur);
+  const after = snapshotTrade(cur);
+  mutate(after);
+  return commitTradeChanges([{ before, after }], []);
+}
+function s1ConfirmWith(id, combo, cand){
+  const res = s1Write(id, t => {
+    const tf = t.entryTimeframe || null;
+    t.strat = combo;
+    t.stratConfidence = 'his';
+    t.stratTimeframe = tf;
+    t.stratNotation = cand ? cand.notation : null;
+    t.stratNotationDirection = cand ? (cand.direction === 'bearish' ? 'Bearish' : 'Bullish') : null;
+    t.userSet = Object.assign({}, t.userSet || {}, { strat: true });
+    t.setupReading = Object.assign({}, t.setupReading || {}, { outcome: 'confirmed-by-owner', pendingOwner: false,
+      ownerChoice: { combo, timeframe: tf, measured: !!cand }, ownerConfirmedAt: new Date().toISOString() });
+  });
+  if(!res.ok){ s1Refused(id, res.reason); return res; }
+  s1Card[id] = { msg: 'Saved: ' + combo + '.', kind: 'ok' };
+  renderJournal(); renderDashboard();
+  return res;
+}
+function s1Confirm(id){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  if(!t || !t.setupReading){ s1Refused(id, s1Write(id, () => {}).reason); return; }
+  const c = (t.setupReading.candidates || []).find(x => x.timeframe === t.entryTimeframe);
+  if(c) s1ConfirmWith(id, c.combo, c);
+}
+function s1PickCombo(id, combo){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  const c = t && t.setupReading && (t.setupReading.candidates || []).find(x => x.timeframe === t.entryTimeframe && x.combo === combo);
+  s1ConfirmWith(id, combo, c || null);
+}
+
+// The card's own answer (B15): saved on the service by the purchase's fill
+// id exactly as the pop-up's would be, then put on the trade.
+async function s1SaveAnswer(id){
+  const t = loadTrades().find(x => String(x.id) === String(id));
+  const st = s1Card[id] || {};
+  if(!t){ s1Refused(id, s1Write(id, () => {}).reason); return; }
+  if(!self.StratAnswer){ s1Refused(id, 'the answer code did not load. Reload the page.'); return; }
+  s1Set(id, { msg: 'Saving…', kind: 'warn' });
+  const fill = String(t.fills[0]);
+  const choices = { play: st.play, timeframe: st.timeframe, formationTimeframe: st.formation || null,
+                    createFrom: { occ: t.occ, ticker: t.ticker, dir: t.dir, entryTimestamp: t.entryTimestamp } };
+  const r = await self.StratAnswer.saveAnswer(fill, choices, st.replaces || null);
+  if(r.state === 'saved') {
+    const w = s1Apply(id, r.entry);
+    // Kept on the service either way; the journal picks it up again on
+    // its next look if this phone could not write it just now.
+    s1Card[id] = w.ok ? { msg: 'Saved: ' + r.entry.play + ' on the ' + r.entry.timeframe + '.', kind: 'ok' }
+      : { msg: 'Your answer is kept on your service, but this phone could not add it to the trade just now (' + (w.reason || 'not written') + '). It is added on the next try by itself.', kind: 'warn' };
+  }
+  else if(r.state === 'conflict'){
+    const c = r.current || {};
+    s1Card[id] = Object.assign({}, st, { replaces: c.answerId, msg: 'Already answered on your other device: ' + (c.play || '?') + ' on the ' + (c.timeframe || '?') + '. Tap Save to replace it with this answer.', kind: 'warn' });
+  } else s1Card[id] = Object.assign({}, st, { msg: 'Not saved -- ' + r.why + '. Your choices are kept; tap Save again.', kind: 'bad' });
+  renderJournal();
+}
+
+// His answer onto the trade. His answers are his (userSet); a value he set
+// BY HAND that differs is kept, and the difference recorded behind Details.
+function s1Apply(id, a){
+  return s1Write(id, t => {
+    const diff = {};
+    if(a.play){
+      if(his(t, 'play') && t.play && t.play !== a.play) diff.play = a.play;
+      else { t.play = a.play; t.playConfidence = 'his'; }
+    }
+    if(a.timeframe){
+      if(his(t, 'entryTimeframe') && t.entryTimeframe && t.entryTimeframe !== a.timeframe) diff.timeframe = a.timeframe;
+      else t.entryTimeframe = a.timeframe;
+    }
+    if(a.formationTimeframe && !(his(t, 'formationTimeframe') && t.formationTimeframe)) t.formationTimeframe = a.formationTimeframe;
+    t.userSet = Object.assign({}, t.userSet || {}, a.play && !diff.play ? { play: true } : {}, a.timeframe && !diff.timeframe ? { entryTimeframe: true } : {},
+      a.formationTimeframe ? { formationTimeframe: true } : {});
+    t.answerId = a.answerId;
+    if(Object.keys(diff).length) t.answerDifference = Object.assign({ at: new Date().toISOString() }, diff);
+  });
+}
+
+// Joins his pop-up answers to his trades (by the opening fill id). Only
+// trades read under the new rule; answers already on the trade are skipped.
+let s1Joining = false;
+async function joinPurchaseAnswers(){
+  const url = backendUrl();
+  if(!url || s1Joining) return { asked: 0, joined: 0 };
+  s1Joining = true;
+  try{
+    const want = loadTrades().filter(t => t.setupReading && Array.isArray(t.fills) && t.fills[0] && !t.answerId).slice(0, 100);
+    if(!want.length) return { asked: 0, joined: 0 };
+    const fills = [...new Set(want.map(t => String(t.fills[0])))];
+    let body = null;
+    try{
+      const r = await fetch(url + '/purchases/?fills=' + encodeURIComponent(fills.join(',')));
+      if(!r.ok) return { asked: fills.length, joined: 0, reason: 'answered ' + r.status };
+      body = await r.json();
+    }catch(e){ return { asked: fills.length, joined: 0, reason: 'could not reach the service' }; }
+    let joined = 0;
+    for(const t of want){
+      const got = body && body.answers && body.answers[String(t.fills[0])];
+      if(got && got.answer){ const w = s1Apply(t.id, got.answer); if(w.ok) joined++; }
+    }
+    if(joined){ renderJournal(); renderDashboard(); }
+    return { asked: fills.length, joined };
+  } finally { s1Joining = false; }
+}
+
+// The one line on Home (his answer, 15 Nov: yes). Says nothing when the
+// service cannot be asked: that is said by the Schwab line above it.
+// Behind Details only: how the new-rule readings came out, and any answer
+// of his that differed from something he had set by hand.
+function stepOneLine(){
+  const all = loadTrades().filter(t => t.setupReading);
+  if(!all.length) return 'setup readings (new rule): none yet';
+  const n = {};
+  all.forEach(t => { const o = t.setupReading.pendingOwner ? 'waiting-for-his-confirm' : (t.setupReading.outcome || 'none'); n[o] = (n[o] || 0) + 1; });
+  const diffs = all.filter(t => t.answerDifference).length;
+  return 'setup readings (new rule): ' + Object.keys(n).sort().map(k => k + ' ' + n[k]).join(' · ')
+    + ' · answered ' + all.filter(t => t.answerId).length + (diffs ? ' · differs from his hand-set value ' + diffs : '');
+}
+let s1WaitingAskedAt = 0;
+async function refreshPurchasesWaiting(force){
+  const box = document.getElementById('purchasesWaiting');
+  if(!box) return;
+  // Asked at most once a minute (every redraw of Home calls this), and
+  // straight away when he comes back to the app.
+  if(!force && Date.now() - s1WaitingAskedAt < 60000) return;
+  s1WaitingAskedAt = Date.now();
+  const url = backendUrl();
+  let n = 0;
+  if(url){
+    try{
+      const r = await fetch(url + '/purchases/waiting');
+      if(r.ok){ const b = await r.json(); n = ((b && b.waiting) || []).length; }
+    }catch(e){ n = 0; }
+  }
+  if(!n){ box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.className = 'signin-note warn';
+  box.innerHTML = `<div class="signin-head">${n} purchase${n === 1 ? '' : 's'} waiting for your play and timeframe</div>`
+    + `<a class="signin-link" href="answer/">Answer</a>`;
+  box.style.display = 'block';
 }
 
 // ---- Reading the setup on trades, without being asked to ----
@@ -6463,6 +7645,10 @@ function toggleTechDetails(){
   el.style.display = opening ? 'block' : 'none';
   const se = document.getElementById('stepEBox');
   if(se){ se.style.display = opening ? 'block' : 'none'; if(opening) renderStepEBox(); }
+  const sm = document.getElementById('storageMoveBox');
+  if(sm){ sm.style.display = opening ? 'block' : 'none'; if(opening) renderStorageMoveBox().catch(()=>{}); }
+  const mt = document.getElementById('missingTradesBox');
+  if(mt){ mt.style.display = opening ? 'block' : 'none'; if(opening){ try{ renderMissingTradesBox(); }catch(e){ mt.textContent = 'The missing trades could not be shown: ' + ((e && e.message) || e); } } }
   if(opening){
     refreshTechDetails();
     if(!techTimer) techTimer = setInterval(refreshTechDetails, 5000);
@@ -7059,7 +8245,7 @@ async function renderChecklist(){
   const aligned  = all.filter(t=>t.ftfcConfirmed).length;
   const feed     = all.filter(t=>t.fees != null).length;
 
-  box.innerHTML = [
+  box.innerHTML = `<div id="schwabCheckLine" style="margin:0 0 12px; font-size:13px; line-height:1.45;"></div>` + [
     checkRow(priced === n ? 'done' : 'part',
       'What you paid and what you sold for', `${priced} of ${n}`,
       'Straight from Schwab. Checked against your own broker file — every fill matched.'),
@@ -7104,8 +8290,537 @@ async function renderChecklist(){
        <span onclick="toggleTechDetails()" style="font-size:11px; color:var(--text-dim); text-decoration:underline; cursor:pointer;">Details (only if I ask for them)</span>
      </div>
      <div id="techDetails" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:10.5px; color:var(--text-dim); line-height:1.45; white-space:pre-wrap; word-break:break-word;">${escapeHtml(techText())}</div>
-     <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
+     <div id="stepEBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>
+     <div id="storageMoveBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>
+     <div id="missingTradesBox" style="display:none; margin-top:8px; padding:10px; border-radius:8px; background:var(--panel); border:1px solid var(--border); font-size:11px; color:var(--text-dim); line-height:1.45;"></div>`;
+  // The daily Schwab check: the stored answer at once, a fresh one if it is
+  // more than six hours old.
+  drawSchwabCheckLine();
+  maybeRunSchwabCheck().then(drawSchwabCheckLine).catch(() => {});
 }
+
+// ===== THE DAILY SCHWAB CHECK =========================================
+// Owner, 30 Nov 2026 (the approved audit process, layer 2): "The app checks
+// his REAL journal against Schwab, every day". And: "I want to continue on
+// with the daily check of the journal against Schwab".
+//
+// The referee is the service's permanent, append-only copy of his Schwab
+// records (the broker ledger), with every amount EXACTLY as Schwab recorded
+// it. Nothing here recomputes a figure with the app's own formula: the money
+// compared is Schwab's own netAmount, added up.
+//
+// The rules, as approved:
+//  - every Schwab fill is counted across the WHOLE journal, however each
+//    trade got in (the live sync and the broker file cite the fill; a trade
+//    typed by hand is matched to a fill that is still free). A fill used for
+//    more contracts than it holds is a DUPLICATE;
+//  - a trade is MISSING only when Schwab holds both its purchase and its
+//    sale; a purchase not yet sold is STILL OPEN; one past its expiry with no
+//    sale is reported as expired, not missing;
+//  - if Schwab or the service cannot be reached the answer is "not checked",
+//    never "matches";
+//  - nothing after the moment the Schwab copy is known complete is judged:
+//    a newer trade is "too new to check", never "not at Schwab".
+// It READS the journal and writes nothing to it. Its result is kept in its
+// own small item, strat_schwab_check.
+const SCHWAB_CHECK_KEY = 'strat_schwab_check';
+const SCHWAB_CHECK_EVERY_MS = 6 * 3600 * 1000;
+const SCHWAB_CHECK_LOOKBACK_DAYS = 60;       // purchases before 1 May, for sales on or after it
+let schwabCheckRunning = null;
+
+const SC_NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+// Schwab writes "+0000"; some browsers only read "+00:00".
+const scMs = iso => Date.parse(String(iso || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+const scNyDate = ms => Number.isFinite(ms) ? SC_NY.format(new Date(ms)) : null;
+const SC_NY_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const scNyTime = ms => Number.isFinite(ms) ? SC_NY_TIME.format(new Date(ms)) : null;
+const scCents = x => Math.round(Number(x) * 100);
+const scOcc = s => String(s || '').trim().replace(/\s+/g, ' ');
+const scSameOcc = (a, b) => scOcc(a) === scOcc(b);
+function scExpiry(occ){
+  const m = String(occ || '').match(/(\d{2})(\d{2})(\d{2})[CP]\d{8}$/);
+  return m ? `20${m[1]}-${m[2]}-${m[3]}` : null;
+}
+const scMoney = c => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
+function scWhat(t){
+  return `${t.ticker || '?'} ${t.entryDate || '?'} ${t.entryTime || '--'}->${t.exitTime || '--'} ${t.optEntry}->${t.optExit} x${t.contracts || 1}`;
+}
+
+// Pure: the journal's trades and the ledger's fills in, the findings out.
+function compareJournalToSchwab(trades, ledger, opts = {}){
+  const floor = opts.floor || JOURNAL_FLOOR;
+  const today = opts.today || scNyDate(Date.now());
+  const coveredMs = scMs(ledger.coveredThrough);
+  const coveredDate = scNyDate(coveredMs);
+  const out = {
+    coveredThrough: ledger.coveredThrough || null, coveredDate, journalTrades: trades.length,
+    duplicates: [], missing: [], unexplainedSales: [], notAtSchwab: [], notTied: [], typedUnmatched: [],
+    stillOpen: [], expired: [], beforeJournal: 0, tooNew: 0, typedMatched: 0, oddRecords: [], midnightMissing: [],
+    money: { compared: 0, differs: [], notCompared: 0, why: {} },
+    revisedIds: ledger.revisedIds || [], unreadable: (ledger.unreadable || []).length,
+    revisions: Array.isArray(ledger.revisions) ? ledger.revisions : null,
+  };
+  // 1. Every fill Schwab holds, with how many contracts it holds.
+  const cap = new Map(), byId = new Map(), csvSlots = new Map(), removed = new Map();
+  const fills = (ledger.fills || []).slice().sort((a, b) => (scMs(a.tradeDate) - scMs(b.tradeDate)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for(const f of fills){
+    const at = scMs(f.tradeDate);
+    if(Number.isFinite(coveredMs) && at > coveredMs) continue;
+    if(f.type !== 'TRADE'){
+      for(const l of f.legs || []) removed.set(scOcc(l.occ), (removed.get(scOcc(l.occ)) || 0) + Math.abs(Number(l.amount) || 0));
+      continue;
+    }
+    for(const l of f.legs || []){
+      const qty = Math.abs(Number(l.amount) || 0);
+      if(!qty) continue;
+      const isBuy = Number(l.amount) > 0;
+      const side = l.positionEffect === 'OPENING' ? 'open' : l.positionEffect === 'CLOSING' ? 'close' : null;
+      if(!side || (side === 'open') !== isBuy){
+        out.oddRecords.push(`${f.id} ${scOcc(l.occ)} ${l.positionEffect || 'no opening/closing'} ${isBuy ? 'buy' : 'sell'}`);
+        continue;
+      }
+      const key = f.id + '|' + scOcc(l.occ) + '|' + side;
+      let c = cap.get(key);
+      if(!c){
+        c = { key, id: String(f.id), occ: scOcc(l.occ), rawOcc: l.occ, side, date: f.nyDate, at, held: 0, used: 0, trades: [],
+              price: l.price, singleLeg: (f.legs || []).length === 1, netAmount: f.netAmount,
+              time: scNyTime(at), midnight: scNyTime(at) === '00:00:00', taken: 0 };
+        cap.set(key, c);
+        if(!byId.has(c.id)) byId.set(c.id, []);
+        byId.get(c.id).push(c);
+      }
+      c.held += qty;
+      // The broker file names a fill by what its row says (date, contract,
+      // side, size, price) plus how many identical rows came before it that
+      // day; identical rows are interchangeable for counting.
+      const rowKey = [f.nyDate, l.occ, isBuy ? 'B' : 'S', qty, l.price].join('|');
+      if(!csvSlots.has(rowKey)) csvSlots.set(rowKey, []);
+      csvSlots.get(rowKey).push(key);
+    }
+  }
+  const resolve = (ref, side, occ) => {
+    if(ref == null || ref === '') return { none: true };
+    ref = String(ref);
+    if(ref.startsWith('csv|')){
+      const m = ref.match(/^csv\|(.*)\|#(\d+)$/);
+      const slot = m && (csvSlots.get(m[1]) || [])[Number(m[2]) - 1];
+      return slot ? { c: cap.get(slot) } : { file: true };
+    }
+    const list = (byId.get(ref) || []).filter(c => c.side === side && (!scOcc(occ) || c.occ === scOcc(occ)));
+    return list.length === 1 ? { c: list[0] } : list.length > 1 ? { ambiguous: true } : { gone: true };
+  };
+  const touched = new Map();          // occ -> Set of trades (for money)
+  const tainted = new Set();          // occs whose money cannot be compared
+  const isTooNew = t => {
+    const ms = t.optExit != null ? t.exitTimestamp : t.entryTimestamp;
+    if(Number.isFinite(Number(ms)) && ms != null) return !Number.isFinite(coveredMs) || Number(ms) > coveredMs;
+    const d = t.optExit != null ? (t.exitDate || t.entryDate) : t.entryDate;
+    return !coveredDate || !d || d >= coveredDate;
+  };
+  const use = (c, t, n) => {
+    c.used += n; c.trades.push(t.id);
+    if(!touched.has(c.occ)) touched.set(c.occ, new Set());
+    touched.get(c.occ).add(t);
+  };
+  const typed = [];
+  // 2. Every trade that names its fills: the live sync and the broker file.
+  for(const t of trades){
+    if(!t || typeof t !== 'object') continue;
+    const refs = Array.isArray(t.fills) ? t.fills : [];
+    if(!refs.some(x => x != null && x !== '')){ typed.push(t); continue; }
+    if(isTooNew(t)){ out.tooNew++; if(scOcc(t.occ)) tainted.add(scOcc(t.occ)); continue; }
+    const n = Number(t.contracts) || 1;
+    const sides = [['open', refs[0]]];
+    if(t.optExit != null) sides.push(['close', refs[1]]);
+    for(const [side, ref] of sides){
+      const r = resolve(ref, side, t.occ);
+      if(r.c){ use(r.c, t, n); continue; }
+      if(scOcc(t.occ)) tainted.add(scOcc(t.occ));
+      const item = { trade: scWhat(t), side, ref: ref == null ? null : String(ref) };
+      if(r.file) out.notTied.push(Object.assign(item, { why: 'read from your broker file; no Schwab record has that row' }));
+      else if(r.ambiguous) out.notTied.push(Object.assign(item, { why: 'the Schwab record holds more than one contract and the trade names none' }));
+      else if(r.none) out.notTied.push(Object.assign(item, { why: 'the trade names no Schwab fill for this side' }));
+      else out.notAtSchwab.push(Object.assign(item, { why: 'no Schwab record has this reference' }));
+    }
+  }
+  // 3. Trades typed by hand: each takes a fill that is still free, on the
+  // same day, same contract (or underlying and call/put), same price.
+  for(const t of typed){
+    if(isTooNew(t)){ out.tooNew++; continue; }
+    const n = Number(t.contracts) || 1;
+    const putCall = t.dir === 'Short' ? 'P' : 'C';
+    const free = (side, date, price) => [...cap.values()].find(c => c.side === side && c.date === date
+      && scCents(c.price) === scCents(price) && c.held - c.used >= n
+      && (scOcc(t.occ) ? c.occ === scOcc(t.occ) : (c.occ.split(' ')[0] === String(t.ticker || '').toUpperCase() && c.occ.slice(-9, -8) === putCall)));
+    const o = free('open', t.entryDate, t.optEntry);
+    const c = t.optExit != null ? free('close', t.exitDate || t.entryDate, t.optExit) : null;
+    if(o && (t.optExit == null || (c && c.occ === o.occ))){ use(o, t, n); if(c) use(c, t, n); out.typedMatched++; }
+    else { out.typedUnmatched.push({ trade: scWhat(t), why: 'typed by hand; no Schwab fill left for it' }); if(scOcc(t.occ)) tainted.add(scOcc(t.occ)); }
+  }
+  // 4. Duplicates: a fill used for more contracts than it holds.
+  for(const c of cap.values()) if(c.used > c.held){
+    out.duplicates.push({ fill: c.id, occ: c.occ, date: c.date, side: c.side === 'open' ? 'purchase' : 'sale', held: c.held, used: c.used, trades: c.trades.slice(0, 6) });
+    tainted.add(c.occ);
+  }
+  // 4b. A SALE SCHWAB DATES AT EXACTLY MIDNIGHT IN NEW YORK (D3). Nothing
+  // trades at midnight, so midnight there means Schwab gave no time of day
+  // (owner, 1 Dec 2026: "I authorize steps 1 and 2 of the missing trades
+  // plan"). Such a sale pairs with an unpaired purchase of the same contract
+  // on the same New York day, oldest first. Schwab's date is kept exactly;
+  // no other time is put in its place. REPORTING ONLY: nothing is written.
+  const freeOf = c => c.held - Math.max(c.used, 0) - c.taken;
+  for(const s of [...cap.values()].filter(c => c.side === 'close' && c.midnight && c.used <= c.held).sort((a, b) => a.at - b.at)){
+    if(Number.isFinite(coveredMs) && s.at > coveredMs) continue;
+    const opens = [...cap.values()].filter(c => c.side === 'open' && c.occ === s.occ && c.date === s.date && !c.midnight && c.used <= c.held)
+      .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    for(const o of opens){
+      const q = Math.min(freeOf(o), freeOf(s));
+      if(q <= 0) continue;
+      o.taken += q; s.taken += q;
+      const whole = q === o.held && q === s.held && o.singleLeg && s.singleLeg && o.netAmount != null && s.netAmount != null;
+      out.midnightMissing.push({ occ: s.occ, rawOcc: s.rawOcc, date: s.date, contracts: q, buyFill: o.id, sellFill: s.id,
+        buyTime: (o.time || '').slice(0, 5), paid: o.price, sold: s.price,
+        buyNet: o.netAmount, sellNet: s.netAmount,
+        resultCents: whole ? scCents(o.netAmount) + scCents(s.netAmount) : null,
+        note: whole ? null : 'a Schwab record here holds more than this trade, so its own amount is not this trade\'s alone' });
+      tainted.add(s.occ);
+      if(freeOf(s) <= 0) break;
+    }
+  }
+  // 5. What Schwab holds that the journal does not: oldest purchase first
+  // (fifo-v1, the production pairing rule chosen 7 Oct 2026), per contract.
+  const occs = new Set([...cap.values()].map(c => c.occ));
+  for(const occ of occs){
+    const units = side => [...cap.values()].filter(c => c.occ === occ && c.side === side && freeOf(c) > 0)
+      .sort((a, b) => a.at - b.at).map(c => ({ c, left: freeOf(c) }));
+    const opens = units('open'), closes = units('close');
+    if(opens.length || closes.length) tainted.add(occ);
+    for(const s of closes){
+      while(s.left > 0){
+        const o = opens.find(x => x.left > 0 && x.c.at <= s.c.at);
+        if(!o){
+          if(s.c.date >= floor) out.unexplainedSales.push({ occ, date: s.c.date, contracts: s.left, fill: s.c.id });
+          s.left = 0; break;
+        }
+        const q = Math.min(o.left, s.left);
+        o.left -= q; s.left -= q;
+        if(s.c.date < floor || o.c.date < floor) out.beforeJournal += q;
+        else out.missing.push({ occ, bought: o.c.date, sold: s.c.date, contracts: q, buyFill: o.c.id, sellFill: s.c.id });
+      }
+    }
+    for(const o of opens) if(o.left > 0 && o.c.date >= floor){
+      const exp = scExpiry(occ);
+      if(exp && exp < today) out.expired.push({ occ, bought: o.c.date, contracts: o.left, expired: exp, schwabRemoved: removed.has(occ) });
+      else out.stillOpen.push({ occ, bought: o.c.date, contracts: o.left });
+    }
+  }
+  // 6. Money, to the cent, per contract: Schwab's own netAmount added up
+  // against the journal's after-fee profit, only where every fill on that
+  // contract is accounted for exactly once.
+  for(const [occ, set] of touched){
+    const caps = [...cap.values()].filter(c => c.occ === occ);
+    const ts = [...set];
+    const reason = tainted.has(occ) ? 'not every fill on it is accounted for exactly once'
+      : removed.has(occ) ? 'Schwab removed some of it without a sale'
+      : caps.some(c => c.date < floor) ? 'it began before the journal starts'
+      : caps.some(c => !c.singleLeg || c.netAmount == null) ? 'a Schwab record on it holds more than one contract line or no amount'
+      : ts.some(t => t.optExit == null) ? 'still open'
+      : ts.some(t => t.pnlNet == null) ? 'a trade on it has no after-fee figure yet'
+      : null;
+    if(reason){ out.money.notCompared++; out.money.why[reason] = (out.money.why[reason] || 0) + 1; continue; }
+    const ids = new Set(caps.map(c => c.id));
+    const schwab = [...ids].reduce((s, id) => s + scCents(caps.find(c => c.id === id).netAmount), 0);
+    const journal = ts.reduce((s, t) => s + scCents(t.pnlNet), 0);
+    out.money.compared++;
+    if(schwab !== journal) out.money.differs.push({ occ, schwab: scMoney(schwab), journal: scMoney(journal), trades: ts.length });
+  }
+  out.problems = out.duplicates.length + out.missing.length + out.midnightMissing.length + out.unexplainedSales.length + out.notAtSchwab.length
+    + out.notTied.length + out.typedUnmatched.length + out.money.differs.length;
+  return out;
+}
+
+// The trade a midnight-dated sale and its purchase make, exactly as it
+// would be added (step 3, not built). Built only from Schwab's own records:
+// both prices, the contracts, and Schwab's own amounts. The sale time is
+// left blank: Schwab gave none.
+function midnightTradeFor(m){
+  if(m.resultCents == null) return null;
+  const n = m.contracts;
+  const gross = Math.round((m.sold - m.paid) * 100 * n * 100);          // cents
+  const net = m.resultCents;
+  const entryFees = -scCents(m.buyNet) - Math.round(m.paid * 100 * n * 100);
+  const exitFees = Math.round(m.sold * 100 * n * 100) - scCents(m.sellNet);
+  const occ = String(m.rawOcc || m.occ);
+  return {
+    ticker: scOcc(occ).split(' ')[0], dir: /P\d{8}$/.test(occ) ? 'Short' : 'Long', occ,
+    entryDate: m.date, entryTime: m.buyTime || null, exitDate: m.date, exitTime: null,
+    optEntry: m.paid, optExit: m.sold, contracts: n,
+    pnlDollar: gross / 100, entryFees: entryFees / 100, exitFees: exitFees / 100, fees: (entryFees + exitFees) / 100, pnlNet: net / 100,
+    winLoss: net > 0 ? 'Win' : net < 0 ? 'Loss' : 'Breakeven',
+    fills: [m.buyFill, m.sellFill],
+  };
+}
+function midnightTradeText(m){
+  const t = midnightTradeFor(m);
+  if(!t) return `${m.occ} ${m.date}: not built (${m.note})`;
+  return Object.entries(t).map(([k, v]) => `${k} ${v == null ? 'not known' : Array.isArray(v) ? v.join('/') : v}`).join(' · ');
+}
+// STEP 3 OF THE MISSING TRADES PLAN: adding them (owner, 1 Dec 2026, plan
+// steps 1-2 authorized; this step needs his own words, then his tap). Only
+// the trades the daily Schwab check reports as missing because Schwab dates
+// the sale at midnight, built ONLY from Schwab's own records (both prices,
+// contracts, Schwab's own amounts); the sale time is left blank. Each
+// carries its two Schwab fill numbers, so the duplicate guards apply, and a
+// fixed id made from them, so a second tap adds nothing. Added through
+// commitTradeChanges (a fresh read; never onto an unreadable journal).
+const MIDNIGHT_ADDED_BY = 'missing-trades-step3';
+function midnightTradeId(m){ return 'ledger-' + m.buyFill + '-' + m.sellFill; }
+function missingTradesToAdd(){
+  const r = readSchwabCheck();
+  if(!r || !r.ok) return { reason: 'the daily Schwab check has no answer yet' };
+  const list = ((r.result && r.result.midnightMissing) || []).map(m => ({ m, t: midnightTradeFor(m) }));
+  // An empty entry in the journal must not stop this (Gemini, 2 Dec 2026:
+  // `t.id` on a null entry threw and the Details view stopped drawing).
+  const journal = loadTrades().filter(t => t && typeof t === 'object');
+  const have = new Set(journal.map(t => String(t.id)));
+  const pairs = new Set(journal.map(t => (Array.isArray(t.fills) ? t.fills : []).join('+')));
+  const seen = new Set();
+  return { items: list.map(({ m, t }) => {
+    if(!m || !m.buyFill || !m.sellFill) return { m, skip: 'it does not carry both Schwab fill numbers' };
+    if(!t) return { m, skip: m.note || 'Schwab\'s amount on it is not this trade\'s alone' };
+    const id = midnightTradeId(m);
+    if(have.has(id) || pairs.has(m.buyFill + '+' + m.sellFill)) return { m, skip: 'already in your journal' };
+    if(seen.has(id)) return { m, skip: 'listed twice; added once' };
+    seen.add(id);
+    return { m, trade: Object.assign({ id, source: 'schwab-auto', addedBy: MIDNIGHT_ADDED_BY, addedAt: new Date().toISOString(),
+      // The live service can never send this trade (its pairing cannot pair a
+      // sale dated before its purchase), so it must not wait on a catch-up
+      // that cannot come: it is complete as Schwab recorded it.
+      entryTimestamp: null, exitTimestamp: null, settled: true, fillAttempts: MAX_FILL_ATTEMPTS, notes: '',
+      saleTimeNote: 'Schwab dates this sale at midnight, so the time it happened is not known.' }, t) };
+  }) };
+}
+function addMissingTrades(){
+  const plan = missingTradesToAdd();
+  if(plan.reason) return { ok: false, reason: plan.reason };
+  const adding = plan.items.filter(i => i.trade).map(i => i.trade);
+  if(!adding.length) return { ok: true, added: 0, reason: 'nothing to add' };
+  const r = commitTradeChanges([], adding);
+  noteProblem('missingTrades', r.ok ? `added ${r.added} missing trade(s): ${adding.map(t => t.id).join(', ')}` : 'not added: ' + (r.reason || 'the save was refused'));
+  return r;
+}
+function removeAddedMissingTrades(){
+  const jk = journalKey();
+  if(!jk) return { ok: false, reason: 'the journal is not open yet' };
+  let fresh;
+  try{ fresh = JSON.parse(localStorage.getItem(jk) || '[]'); if(!Array.isArray(fresh)) throw new Error('not a list'); }
+  catch(e){ return { ok: false, reason: 'the journal could not be read, so nothing was removed' }; }
+  const keep = fresh.filter(t => !(t && t.addedBy === MIDNIGHT_ADDED_BY));
+  const n = fresh.length - keep.length;
+  if(!n) return { ok: true, removed: 0 };
+  const w = saveTrades(keep);
+  noteProblem('missingTrades', w.ok ? `removed the ${n} trade(s) added for the midnight-dated sales` : 'not removed: ' + w.reason);
+  return Object.assign({ removed: w.ok ? n : 0 }, w);
+}
+// After either tap the daily Schwab check runs again at once, so the Checks
+// line never goes on describing the journal as it was before the tap.
+async function missingTradesTap(which){
+  const r = which === 'add' ? addMissingTrades() : removeAddedMissingTrades();
+  const said = r.ok ? (which === 'add' ? `Added ${r.added || 0}.` : `Removed ${r.removed || 0}.`) : (which === 'add' ? 'Not added: ' : 'Not removed: ') + (r.reason || 'the save was refused');
+  try{ await runSchwabCheck(); }catch(e){}
+  try{ drawSchwabCheckLine(); }catch(e){}
+  renderMissingTradesBox(said);
+  return r;
+}
+// THE TWO TRADES HE AUTHORIZED, ADDED WITHOUT A TAP (owner, 2 Dec 2026: "I
+// authorize adding the 2 missing trades", then: "You are supposed to be
+// running through completing the rest of the app yourself"). Only these two
+// fill pairs -- his words covered these two trades and nothing else; any
+// future midnight-dated sale still needs his words and his tap. Once only:
+// after they have been added, a later removal is never undone by this.
+// Kept as fingerprints (SHA-256 of "purchase fill+sale fill"), so his Schwab
+// record numbers are not written into this public project.
+const AUTHORIZED_MIDNIGHT_PAIRS = new Set(['243604b01046657c4b4344d1949bea4340c91a72c72c39a6ae64e86660ce5508', 'd0b8a1f4a9f40ec082bf418cb815053c65c4af870ba98b74cbff296491f163cb']);
+const MIDNIGHT_AUTO_KEY = 'strat_midnight_auto_added';
+// Remembered PER PAIR (by fingerprint): a pair is added at most once, ever,
+// and one that Schwab's copy does not show yet is still added on a later
+// start-up -- marking the whole job done after adding only one of the two
+// would have lost the other for good (Gemini, 2026-12-02-17).
+function midnightAutoRecord(){
+  const raw = localStorage.getItem(MIDNIGHT_AUTO_KEY);   // may throw: the caller reports it
+  if(!raw) return { pairs: {} };
+  const r = JSON.parse(raw);
+  return r && r.pairs && typeof r.pairs === 'object' ? r : { pairs: {} };
+}
+async function autoAddAuthorizedMidnightTrades(){
+  const fail = why => { noteProblem('missingTrades', 'not added automatically: ' + why); return { ok: false, reason: why }; };
+  let rec;
+  try{ rec = midnightAutoRecord(); }catch(e){ return fail('could not read which of the two were already done'); }
+  if(Object.keys(rec.pairs).length >= AUTHORIZED_MIDNIGHT_PAIRS.size) return { ok: true, skipped: 'both already done once' };
+  const plan = missingTradesToAdd();
+  if(plan.reason) return fail(plan.reason);
+  const mine = [];
+  try{
+    for(const i of plan.items){
+      if(!i || !i.m) continue;
+      const fp = await sha256Hex(i.m.buyFill + '+' + i.m.sellFill);
+      if(AUTHORIZED_MIDNIGHT_PAIRS.has(fp) && !rec.pairs[fp]) mine.push({ i, fp });
+    }
+  }catch(e){ return fail('could not work out which trades were authorized'); }
+  const now = new Date().toISOString();
+  const adding = mine.filter(x => x.i.trade);
+  for(const x of mine.filter(x => x.i.skip === 'already in your journal')) rec.pairs[x.fp] = { at: now, added: false, note: 'already in the journal' };
+  let r = { ok: true, added: 0 };
+  if(adding.length){
+    r = commitTradeChanges([], adding.map(x => x.i.trade));
+    if(!r.ok) return fail(r.reason || 'the save was refused');
+    for(const x of adding) rec.pairs[x.fp] = { at: now, added: true, id: x.i.trade.id };
+    noteProblem('missingTrades', `added automatically (his words of 2 Dec): ${adding.map(x => x.i.trade.id).join(', ')}`);
+  }
+  try{ localStorage.setItem(MIDNIGHT_AUTO_KEY, JSON.stringify(rec)); }catch(e){ if(adding.length) noteProblem('missingTrades', 'added, but could not note that it was done'); }
+  if(adding.length){
+    try{ await runSchwabCheck(); drawSchwabCheckLine(); }catch(e){}
+    try{ renderJournal(); fxRenderHome(); }catch(e){}
+  }
+  return r;
+}
+function renderMissingTradesBox(message){
+  const box = document.getElementById('missingTradesBox');
+  if(!box) return;
+  const plan = missingTradesToAdd();
+  const added = loadTrades().filter(t => t && t.addedBy === MIDNIGHT_ADDED_BY);
+  const toAdd = plan.items ? plan.items.filter(i => i.trade) : [];
+  const skipped = plan.items ? plan.items.filter(i => i.skip && i.skip !== 'already in your journal') : [];
+  if(!toAdd.length && !added.length && !message){ box.style.display = 'none'; return; }
+  const last = readProblem('missingTrades');
+  box.innerHTML = `<div style="font-weight:600; color:var(--text);">Missing trades (Schwab dates the sale at midnight)</div>
+    ${toAdd.map(i => `<div style="margin-top:4px;">${escapeHtml(midnightTradeText(i.m))}</div>`).join('')}
+    ${skipped.map(i => `<div style="margin-top:4px;">Not added: ${escapeHtml((i.m && i.m.occ) || '?')} — ${escapeHtml(i.skip)}</div>`).join('')}
+    ${added.length ? `<div style="margin-top:4px;">Added earlier: ${added.length} (${added.map(t => escapeHtml(t.ticker + ' ' + t.entryDate)).join(', ')})</div>` : ''}
+    ${toAdd.length ? `<button class="secondary" style="margin-top:8px;" onclick="missingTradesTap('add')">Add the ${toAdd.length} missing trade${toAdd.length === 1 ? '' : 's'}</button>` : ''}
+    ${added.length ? `<button class="secondary" style="margin-top:6px;" onclick="missingTradesTap('remove')">Remove the ${added.length} added trade${added.length === 1 ? '' : 's'}</button>` : ''}
+    ${message ? `<div style="margin-top:6px; color:var(--text);">${escapeHtml(message)}</div>` : ''}
+    ${last ? `<div style="margin-top:4px;">Last: ${escapeHtml(last.text)}</div>` : ''}`;
+  box.style.display = 'block';
+}
+function schwabCheckLineFrom(r){
+  if(!r) return 'Schwab check: not checked yet';
+  if(!r.ok) return 'Schwab check: not checked — ' + r.why;
+  const x = r.result;
+  const stale = Number.isFinite(scMs(x.coveredThrough)) && r.at - scMs(x.coveredThrough) > 36 * 3600 * 1000
+    ? ` · Schwab copy last brought up to date ${x.coveredDate}` : '';
+  if(!x.problems){
+    return `Matches Schwab through ${x.coveredDate} · no duplicates`
+      + (x.stillOpen.length ? ` · ${x.stillOpen.length} still open` : '') + stale;
+  }
+  const sum = (l, k) => l.reduce((s, i) => s + (i[k] || 0), 0);
+  const parts = [];
+  if(x.duplicates.length) parts.push(`${x.duplicates.length} fill${x.duplicates.length === 1 ? '' : 's'} counted twice`);
+  if(x.missing.length) parts.push(`${sum(x.missing, 'contracts')} contract${sum(x.missing, 'contracts') === 1 ? '' : 's'} missing`);
+  const mm = x.midnightMissing || [];
+  if(mm.length) parts.push(`${mm.length} missing trade${mm.length === 1 ? '' : 's'} (Schwab dates the sale before the purchase)`);
+  if(x.notAtSchwab.length) parts.push(`${x.notAtSchwab.length} not found at Schwab`);
+  if(x.typedUnmatched.length) parts.push(`${x.typedUnmatched.length} typed trade${x.typedUnmatched.length === 1 ? '' : 's'} with no Schwab fill`);
+  if(x.notTied.length) parts.push(`${x.notTied.length} could not be tied to Schwab`);
+  if(x.unexplainedSales.length) parts.push(`${x.unexplainedSales.length} sale${x.unexplainedSales.length === 1 ? '' : 's'} not in the journal`);
+  if(x.money.differs.length) parts.push(`money differs on ${x.money.differs.length} contract${x.money.differs.length === 1 ? '' : 's'}`);
+  return `Does not match Schwab (through ${x.coveredDate}): ` + parts.join(' · ') + ' — see Details' + stale;
+}
+function readSchwabCheck(){
+  try{ return JSON.parse(localStorage.getItem(SCHWAB_CHECK_KEY) || 'null'); }catch(e){ return null; }
+}
+function schwabCheckDetailsText(){
+  const r = readSchwabCheck();
+  if(!r) return 'schwab check: not run yet';
+  const when = new Date(r.at).toLocaleString();
+  if(!r.ok) return `schwab check (${when}): not checked — ${r.why}`;
+  const x = r.result;
+  const list = (name, l, f) => l.length ? `\n  ${name}: ` + l.slice(0, 8).map(f).join(' | ') + (l.length > 8 ? ` | +${l.length - 8} more` : '') : '';
+  return `schwab check (${when}): covered through ${x.coveredThrough} · journal ${x.journalTrades} · problems ${x.problems}`
+    + ` · too new ${x.tooNew} · typed matched ${x.typedMatched} · before journal ${x.beforeJournal}`
+    + ` · money compared ${x.money.compared}, not compared ${x.money.notCompared}`
+    + (Object.keys(x.money.why).length ? ' (' + Object.entries(x.money.why).map(([k, v]) => `${v}: ${k}`).join('; ') + ')' : '')
+    + (x.revisedIds.length ? ` · Schwab changed ${x.revisedIds.length} record(s) after sending them: ${x.revisedIds.slice(0, 5).join(', ')}` : '')
+    + (x.revisedIds.length ? (x.revisions == null ? '\n  what Schwab changed: not told (the service is older than this app)'
+        : list('what Schwab changed (the check keeps using the first copy)', x.revisions, v => v.fields == null ? `${v.id}: ${v.why || 'no reason given'}`
+          : `${v.id}: ` + (v.fields.length ? v.fields.map(f => `${f.path} ${f.wasPresent === false ? '(absent)' : JSON.stringify(f.was)} -> ${f.nowPresent === false ? '(absent)' : JSON.stringify(f.now)}`).join('; ') : 'no field differs') + (v.more ? ` +${v.more} more` : ''))) : '')
+    + (x.unreadable ? ` · ${x.unreadable} unreadable ledger entr${x.unreadable === 1 ? 'y' : 'ies'}` : '')
+    + (x.oddRecords.length ? ` · odd records: ${x.oddRecords.slice(0, 3).join(', ')}` : '')
+    + list('counted twice', x.duplicates, d => `${d.occ} ${d.date} ${d.side} fill ${d.fill} holds ${d.held}, used ${d.used} by ${d.trades.join(',')}`)
+    + list('missing', x.missing, m => `${m.occ} bought ${m.bought} sold ${m.sold} x${m.contracts} (fills ${m.buyFill}/${m.sellFill})`)
+    + list('missing, Schwab dates the sale at midnight', x.midnightMissing || [], m => `${m.occ} ${m.date} x${m.contracts}: paid ${m.paid} at ${m.buyTime}, sold ${m.sold} (time not given)`
+        + ` · Schwab's own amounts ${scMoney(scCents(m.buyNet))} and ${scMoney(scCents(m.sellNet))}`
+        + (m.resultCents == null ? ` · ${m.note}` : ` = ${scMoney(m.resultCents)} after fees`) + ` (fills ${m.buyFill}/${m.sellFill})`)
+    + ((x.midnightMissing || []).length ? '\n  TEST RUN -- the trades that would be added (nothing is written): ' + x.midnightMissing.map(m => midnightTradeText(m)).join(' || ') : '')
+    + list('not found at Schwab', x.notAtSchwab, m => `${m.trade} ${m.side} ref ${m.ref}`)
+    + list('not tied', x.notTied, m => `${m.trade} ${m.side} ref ${m.ref} (${m.why})`)
+    + list('typed, no fill', x.typedUnmatched, m => m.trade)
+    + list('sale not in the journal (no free purchase for it)', x.unexplainedSales, m => `${m.occ} ${m.date} x${m.contracts} fill ${m.fill}`)
+    + list('money differs', x.money.differs, m => `${m.occ} Schwab ${m.schwab} journal ${m.journal} (${m.trades} trades)`)
+    + list('still open', x.stillOpen, m => `${m.occ} bought ${m.bought} x${m.contracts}`)
+    + list('expired with no sale', x.expired, m => `${m.occ} bought ${m.bought} x${m.contracts} expired ${m.expired}${m.schwabRemoved ? ' (Schwab removed it)' : ''}`);
+}
+function drawSchwabCheckLine(){
+  const el = document.getElementById('schwabCheckLine');
+  if(!el) return;
+  const r = readSchwabCheck() || schwabCheckLast;
+  el.textContent = schwabCheckLineFrom(r);
+  el.style.color = !r || !r.ok ? 'var(--gold)' : r.result.problems ? 'var(--bear)' : 'var(--bull)';
+}
+let schwabCheckLast = null;
+function keepSchwabCheck(r){
+  schwabCheckLast = r;
+  // Its own small item; never the journal. If there is no room, the answer
+  // is still shown for this visit.
+  try{ localStorage.setItem(SCHWAB_CHECK_KEY, JSON.stringify(r)); }catch(e){}
+  drawSchwabCheckLine();
+  return r;
+}
+
+async function runSchwabCheck(){
+  if(schwabCheckRunning) return schwabCheckRunning;
+  schwabCheckRunning = (async () => {
+    const at = Date.now();
+    const not = why => keepSchwabCheck({ at, ok: false, why });
+    const url = backendUrl();
+    if(!url) return not('no service is connected');
+    const k = journalKey();
+    if(!k) return not('the journal is not open yet');
+    let trades;
+    try{ trades = JSON.parse(localStorage.getItem(k) || '[]'); if(!Array.isArray(trades)) throw new Error('not a list'); }
+    catch(e){ return not('the journal on this phone could not be read'); }
+    const from = new Date(Date.parse(JOURNAL_FLOOR + 'T12:00:00Z') - SCHWAB_CHECK_LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10);
+    let res, body;
+    try{ res = await fetch(url + '/api/ledger/option-fills?from=' + encodeURIComponent(from)); }
+    catch(e){ return not('could not reach the service (' + ((e && e.message) || e) + ')'); }
+    if(res.status === 401 || res.status === 403) return not('the service refused the app key');
+    if(res.status === 404) return not('the service is an older build that does not hand out its Schwab copy');
+    try{ body = await res.json(); }catch(e){ return not(`the service answered ${res.status} with nothing readable`); }
+    if(!res.ok || body.error) return not('the service could not read its Schwab copy' + (body && body.error ? ': ' + body.error : ` (${res.status})`));
+    if(!body.coveredThrough) return not('the service\'s Schwab copy has never been completed');
+    let result;
+    try{ result = compareJournalToSchwab(trades, body); }
+    catch(e){ return not('the comparison itself failed: ' + ((e && e.message) || e)); }
+    return keepSchwabCheck({ at, ok: true, result, automatic: body.automatic || null });
+  })().finally(() => { schwabCheckRunning = null; });
+  return schwabCheckRunning;
+}
+// A "not checked" answer is tried again after ten minutes, not six hours
+// (owner, 30 Nov 2026: "I authorize the retry fix"): a phone that was
+// offline, or a service restarting, is usually back in minutes, and the line
+// must not sit on "not checked" for the rest of the day.
+const SCHWAB_CHECK_RETRY_MS = 10 * 60 * 1000;
+function maybeRunSchwabCheck(){
+  const r = readSchwabCheck() || schwabCheckLast;
+  const wait = r && r.ok ? SCHWAB_CHECK_EVERY_MS : SCHWAB_CHECK_RETRY_MS;
+  if(r && Date.now() - r.at < wait) return Promise.resolve(r);
+  return runSchwabCheck();
+}
+// Once a day at least: whenever the app opens and the last answer is more
+// than six hours old.
+journalReady.then(() => setTimeout(() => {
+  maybeRunSchwabCheck().then(() => autoAddAuthorizedMidnightTrades()).catch(() => {});
+}, 8000));
 
 // The technical text, for sending to me. Never on screen unless asked for.
 function techText(){
@@ -7171,12 +8886,16 @@ function techText(){
     !techNotes.checked ? '' : `server ftfc rule v${srv.ftfcRuleVersion ?? 'unknown (older build)'}${
       srv.ftfcRuleVersion === FTFC_RULE_VERSION ? ' (matches)' : ' — DOES NOT MATCH app v' + FTFC_RULE_VERSION}`,
     unpairedLine(),
+    stepOneLine(),
+    schwabCheckDetailsText(),
+    changeLogLine(),
     `last rebuild ask: ${when(ask)}${ask && ask.forced ? ' (forced)' : ''}`,
     dec ? `rebuild declined: ${dec.text} (${when(dec)})` : 'rebuild not declined',
     rp ? `rebuild problem: ${rp.text} (${when(rp)})` : 'no rebuild problem',
     cp ? `read problem: ${cp.text} (${when(cp)})` : 'no read problem',
     sp ? `picture problem: ${sp.text} (${when(sp)})` : 'no picture problem',
     storageLine(),
+    storageMoveLine(),
     (() => {
       const tr = readProblem('trim');
       const w = e => e && e.at ? new Date(e.at).toLocaleString() : '—';
@@ -8346,6 +10065,7 @@ const REBUILD_COOLDOWN_MS = 12 * 60 * 60 * 1000;  // never more than twice a day
 const MAX_AUTO_REBUILDS = 3;                       // then stop, rather than loop for ever
 const REBUILD_SHARE = 0.25;                        // a quarter of trades short is worth a rebuild
 
+const REMEASURE_GEN = 2;
 function rebuildHistory(){
   try{ return JSON.parse(localStorage.getItem(AUTO_REBUILD_KEY) || '{}'); }
   catch(e){ return {}; }
@@ -8571,7 +10291,11 @@ async function maybeAutoRebuild(url){
   // re-measure that a corrected rule has asked for. A new rule version
   // gets one fresh attempt, immediately; after that the usual limits
   // apply again.
-  const newReason = Number(hist.forVersion || 0) !== FTFC_RULE_VERSION;
+  // A fix to WHERE a reading's data comes from is a new reason too, under the
+  // same rule version (2 Dec 2026: the service now answers day, week and
+  // month from daily bars when Schwab gives none -- the reason 35 trades sat
+  // "filling in" after their three tries were spent). One fresh attempt.
+  const newReason = Number(hist.forVersion || 0) !== FTFC_RULE_VERSION || Number(hist.gen || 1) !== REMEASURE_GEN;
 
   // Trades with an actual blank the server can fill, that have not yet
   // used up their own attempts. Counted here so the limits below can tell
@@ -8645,6 +10369,7 @@ async function maybeAutoRebuild(url){
     lastAt: Date.now(),
     attempts: newReason ? 1 : (hist.attempts || 0) + 1,
     forVersion: FTFC_RULE_VERSION,
+    gen: REMEASURE_GEN,
   }));
 
   lastRebuildAsk = { at: Date.now(), stale };
@@ -8714,7 +10439,7 @@ function noteRebuildOutcome(){
     const hist = rebuildHistory();
     if(hist.lastAt){
       try{ localStorage.setItem(AUTO_REBUILD_KEY, JSON.stringify({
-        lastAt: hist.lastAt, attempts: 0, forVersion: hist.forVersion,
+        lastAt: hist.lastAt, attempts: 0, forVersion: hist.forVersion, gen: hist.gen,
       })); }catch(e){}
     } else {
       localStorage.removeItem(AUTO_REBUILD_KEY);
@@ -8766,7 +10491,7 @@ async function autoCollectOnOpen(){
     // Started a few seconds in so it is not competing with the first load
     // of the Journal, and left to run itself from there.
     setTimeout(autoClassifyLoop, 5000);
-    collectReadings();
+    collectReadings().then(() => joinPurchaseAnswers()).catch(()=>{});
 
     const auth = await fetchSchwabAuthState(url);
     if(auth && auth.needsReconnect){
@@ -8976,6 +10701,20 @@ async function pollBackend(silent=false){
 const PENDING_BATCH = 25;
 const PENDING_MAX_ROUNDS = 60;
 
+function collectFailureText(e){
+  if(e && e.keyRefused) return `Could not collect trades: ${e.message} Nothing was changed.`;
+  if(e && e.notSaved){
+    // Verified in this file: a waiting trade is released by the service only
+    // after this phone has saved it, so these are still waiting there.
+    return `New trades were not added: ${e.message} ${e.full
+      ? 'They are waiting safely on your journal\'s service and arrive once there is room.'
+      : 'They are still waiting on your journal\'s service.'}`;
+  }
+  if(e && e.serviceAnswered) return `Your journal's service did not hand over the waiting trades (${e.message}).`;
+  if(e instanceof TypeError) return `Could not reach your journal's service (${e.message || 'no answer'}).`;
+  return `Could not collect trades: ${(e && e.message) || 'no reason was given'}.`;
+}
+
 async function pollBackendOnce(url, silent){
   if(!silent){ setBusy('btnRefresh', true); showStatus('info', 'Checking for new trades...'); }
   try{
@@ -8987,14 +10726,14 @@ async function pollBackendOnce(url, silent){
       // answers exactly as it always did, which still works.
       const r = await fetch(url+'/api/trades/pending?slim=1&limit='+PENDING_BATCH);
       if(r.status === 403) throw Object.assign(new Error('Your App Key does not match. Check it on the Journal tab.'), {keyRefused:true});
-      if(!r.ok) throw new Error('Server responded with status '+r.status);
+      if(!r.ok) throw Object.assign(new Error('it answered ' + r.status), { serviceAnswered: r.status });
       const data = await r.json();
       const batch = data.pending||[];
       if(!batch.length) break;
       const got = await autoImportPendingTrades(url, batch);
       // Not saved, so nothing was taken off the server: stop rather than be
       // handed the same trades again, and say why in the message below.
-      if(got.failed) throw new Error(got.failed);
+      if(got.failed) throw Object.assign(new Error(got.failed), { notSaved: true, full: !!got.full, importedBefore: imported });
       imported += got.imported; refreshed += got.refreshed;
       collected += batch.length;
       // An older server hands back everything at once and ignores the page
@@ -9027,9 +10766,11 @@ async function pollBackendOnce(url, silent){
     renderJournal();
     renderDashboard();
   }catch(e){
-    if(!silent) showStatus('err', e.keyRefused
-      ? `Could not collect trades: ${e.message} Nothing was changed.`
-      : `Refresh failed (${e.message}). Check the backend is actually running and the URL is correct.`);
+    // Each way this can fail says WHICH part failed, in its own words. It
+    // used to add "Check the backend is actually running and the URL is
+    // correct" to every failure -- a guess, and on 20 Nov 2026 a wrong one:
+    // the phone was full and the service was fine.
+    if(!silent) showStatus('err', collectFailureText(e));
     log('syncLog', 'Refresh failed: '+e.message);
   }
   if(!silent) setBusy('btnRefresh', false);
@@ -9634,7 +11375,7 @@ async function autoImportPendingTrades(url, pending){
   }
   const wrote = commitTradeChanges([...touched.values()], added);
   // Not saved: nothing is cleared, so every one of these is offered again.
-  if(!wrote.ok) return { imported:0, refreshed:0, failed: wrote.reason };
+  if(!wrote.ok) return { imported:0, refreshed:0, failed: wrote.reason, full: !!wrote.full };
   // M-1: each removal names the fill pair it handled, so the server removes
   // only that pair. A different pair waiting under the same id is kept and
   // answered 409: recorded as a collision, and nothing else is cleared for it.
@@ -9684,6 +11425,8 @@ const SERVER_ALSO_WRITES = [
   // wrong. If he typed a minute himself, it is his.
   'entryTime', 'exitTime',
   'undEntry', 'undExit', 'stop', 'strat', 'play',
+  // Step 1B: the timeframe he entered on, and the formation's, are his.
+  'entryTimeframe', 'formationTimeframe',
   'optEntry', 'optExit', 'contracts', 'pnlDollar', 'pnlPercent',
   'fees', 'entryFees', 'exitFees', 'pnlNet', 'winLoss',
 ];
@@ -9943,15 +11686,24 @@ function refreshTradeFacts(saved, fresh){
 
   if(fresh.replayData && !saved.replayData){ saved.replayData = fresh.replayData; changed = true; }
 
-  // A setup or play only where he has not chosen one himself.
-  if(!saved.strat && !his(saved, 'strat') && fresh.strat){ saved.strat = fresh.strat; saved.stratConfidence = fresh.stratConfidence || null; changed = true; }
-  if(!saved.play && !his(saved, 'play') && fresh.play){ saved.play = fresh.play; saved.playConfidence = fresh.playConfidence || null; changed = true; }
-  if(!saved.stratNotation && fresh.stratNotation){
+  // A setup or play only where he has not chosen one himself -- and, from
+  // Step 1, only from an arrival read under the new rule (it carries
+  // setupReading). An arrival without one was read from bars after the
+  // entry, so it may no longer fill anything in (re-reading old trades is
+  // its own step, L1-a). His confirmed setup is never replaced.
+  const newRule = !!fresh.setupReading;
+  const hisConfirm = !!(saved.setupReading && saved.setupReading.outcome === 'confirmed-by-owner');
+  if(newRule && !hisConfirm && JSON.stringify(saved.setupReading || null) !== JSON.stringify(fresh.setupReading)){
+    saved.setupReading = fresh.setupReading; changed = true;
+  }
+  if(newRule && !hisConfirm && !saved.strat && !his(saved, 'strat') && fresh.strat){ saved.strat = fresh.strat; saved.stratConfidence = fresh.stratConfidence || null; saved.stratTimeframe = fresh.stratTimeframe || null; changed = true; }
+  if(newRule && !saved.play && !his(saved, 'play') && fresh.play){ saved.play = fresh.play; saved.playConfidence = fresh.playConfidence || null; changed = true; }
+  if(newRule && !hisConfirm && !saved.stratNotation && fresh.stratNotation){
     saved.stratNotation = fresh.stratNotation;
     saved.stratNotationDirection = fresh.stratNotationDirection || null; changed = true;
   }
   // The AI's own reading of the formation. Never his own toggle.
-  if(saved.broadeningDetected == null && fresh.broadeningDetected != null){
+  if(newRule && saved.broadeningDetected == null && fresh.broadeningDetected != null){
     saved.broadeningDetected = fresh.broadeningDetected;
     saved.broadeningReasoning = fresh.broadeningReasoning || null; changed = true;
   }
@@ -10169,8 +11921,10 @@ function startAutoPoll(){
       pollBackend(true); matchPendingScreenshots(); matchPendingVideos(); showRebuildState(backendUrl());
       // Rechecks itself no more than once every five minutes.
       refreshSchwabReminder().catch(()=>{});
-      // Answers the server has finished working out since last time.
-      collectReadings();
+      // Answers the server has finished working out since last time, then
+      // his own pop-up answers (Step 1B).
+      collectReadings().then(() => joinPurchaseAnswers()).catch(()=>{});
+      refreshPurchasesWaiting().catch(()=>{});
       // Picks reading back up after an hour's pause, or after new trades
       // arrive, without him having to reopen the app. Returns immediately
       // if a run is already going or there is nothing left to read.
@@ -10178,7 +11932,7 @@ function startAutoPoll(){
     }
   }, 30000);
   document.addEventListener('visibilitychange', ()=>{
-    if(document.visibilityState==='visible' && backendUrl()){ pollBackend(true); matchPendingScreenshots(); matchPendingVideos(); collectReadings(); autoClassifyLoop(); }
+    if(document.visibilityState==='visible' && backendUrl()){ pollBackend(true); matchPendingScreenshots(); matchPendingVideos(); collectReadings().then(() => joinPurchaseAnswers()).catch(()=>{}); refreshPurchasesWaiting(true).catch(()=>{}); autoClassifyLoop(); }
     // Forced, not the five-minute one: he may have just come back from
     // signing in, and the whole point is that the box changes when he does.
     if(document.visibilityState==='visible') refreshSchwabReminder(true).catch(()=>{});
@@ -10186,6 +11940,9 @@ function startAutoPoll(){
 }
 // Only once this copy holds its journal lock (audit Step E).
 journalReady.then(() => startAutoPoll());
+// Changes kept on the phone are sent when the app opens and every minute
+// after, until the service has them all.
+journalReady.then(() => { setTimeout(() => flushChangeLog().catch(() => {}), 5000); setInterval(() => flushChangeLog().catch(() => {}), 60000); });
 
 // The journal put back to the three months he asked for. Its own attempt
 // and its own catch: something that must happen cannot sit downstream of
@@ -10196,6 +11953,9 @@ journalReady.then(() => startAutoPoll());
 journalReady.then(() => {
   try{ trimJournalToFloor(); }
   catch(e){ noteProblem('trim', 'The journal could not be trimmed to the last three months.'); }
+  // A storage move interrupted last time is finished (or reported) now,
+  // after the trim, from what is actually stored (storage move, Plan v3 3.3).
+  resumeStorageMove().catch(e => noteProblem('storageMove', 'Checking an earlier move did not finish: ' + ((e && e.message) || e)));
 
   // Every picture already sitting in his journal, moved across once. It has
   // its OWN attempt and its own catch: anything that must happen regardless
@@ -11407,6 +13167,7 @@ journalReady.then(() => {
   loadStopRuleSettings();
   renderBacktestPickers();
   renderDashboard();
+  askSafariToKeep().catch(() => {});
   autoCollectOnOpen();
   refreshAlpacaState();
   checkRetiredJournal().catch(() => {});

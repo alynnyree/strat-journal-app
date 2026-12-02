@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Storage check</title>
+<style>
+  :root{ --bg:#080B09; --panel:#151B17; --border:#232C26; --text:#F0EEE6; --dim:#8A9189; --ok:#7FE0B2; --warn:#F2CE63; }
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Inter","Helvetica Neue",Arial,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 16px 32px}
+  h1{font-size:18px;margin:0 0 4px} .sub{font-size:12.5px;color:var(--dim);line-height:1.5;margin-bottom:14px}
+  .card{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--panel);margin-bottom:10px;font-size:13.5px;line-height:1.55}
+  .name{font-weight:700} .dim{color:var(--dim)} .ok{color:var(--ok)} .warn{color:var(--warn)}
+  .mono{font-family:"SF Mono",Menlo,Consolas,monospace;font-size:11.5px;word-break:break-all;color:var(--dim)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Storage check</h1>
+  <div class="sub">This page only reads. It changes nothing in your journal and sends nothing anywhere. Take a screenshot of everything below and send it to Claude.</div>
+  <div id="out" class="card">Reading…</div>
+</main>
+<script>
+// STORAGE CHECK PAGE (owner, 30 Nov 2026: "I authorize the storage check
+// page"). READ ONLY. Shows the storage move's test-run report for HIS phone
+// before the move's code is published, so his order of steps is kept.
+// It reads Safari's small store, and -- only if it already exists -- the
+// journal-update record in the browser database, in a read-only transaction.
+// It never writes, removes, creates a database, asks the network, or takes a
+// lock. tests/storage-check-page.js proves that before it is published.
+// The functions below are copied word for word from index.html, so the
+// numbers are the ones the move itself uses.
+const PICTURE_FIELDS = ['shotEntry', 'shotMid', 'shotExit'];
+function canonicalJson(v){
+  if(Array.isArray(v)) return '[' + v.map(canonicalJson).join(',') + ']';
+  if(v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(v[k])).join(',') + '}';
+  return JSON.stringify(v);
+}
+async function sha256Hex(s){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function journalFingerprint(trades){
+  const norm = trades.map(t => {
+    const o = Object.assign({}, t);
+    for(const f of PICTURE_FIELDS) if(f in o) o[f] = !!o[f];
+    return o;
+  }).sort((a, b) => { const x = String(a.id), y = String(b.id); return x < y ? -1 : x > y ? 1 : 0; });
+  return sha256Hex(canonicalJson(norm));
+}
+const JOURNAL_FLOOR = '2026-05-01';
+const JOURNAL_FLOOR_MS = Date.parse(JOURNAL_FLOOR + 'T00:00:00');
+function beforeTheFloor(t){
+  const d = Date.parse(((t && t.entryDate) || '') + 'T00:00:00');
+  if(isNaN(d)) return false;        // no date is not a reason to throw a trade away
+  return d < JOURNAL_FLOOR_MS;
+}
+const MOVE_ITEMS = ['strat_set_aside_extras', 'strat_before_may'];
+const RETIRED = 'strat_trades';
+const STATE_DB = 'strat_journal_state';
+
+function readText(k){ try{ return localStorage.getItem(k); }catch(e){ return undefined; } }
+function retiredPreMayCount(){
+  const txt = readText(RETIRED);
+  if(txt === undefined) return null;
+  if(txt == null) return 0;
+  try{ const list = JSON.parse(txt); return Array.isArray(list) ? list.filter(beforeTheFloor).length : null; }catch(e){ return null; }
+}
+// The journal-update record, read only. Opened only if the database already
+// exists, and never with a version number; if it somehow does not exist at
+// the moment of opening, the creation is aborted, so nothing is made.
+async function readStepERecordReadOnly(){
+  if(!indexedDB.databases) return { checked:false, why:'this browser cannot list its databases, so it was not opened' };
+  let names;
+  try{ names = (await indexedDB.databases()).map(d => d && d.name); }catch(e){ return { checked:false, why:'the list of databases could not be read' }; }
+  if(!names.includes(STATE_DB)) return { checked:true, rec:null };
+  return new Promise(ok => {
+    let r;
+    try{ r = indexedDB.open(STATE_DB); }catch(e){ ok({ checked:false, why:'the database could not be opened' }); return; }
+    r.onupgradeneeded = () => { try{ r.transaction.abort(); }catch(e){} };
+    r.onerror = () => ok({ checked:false, why:'the database could not be opened' });
+    r.onsuccess = () => {
+      const db = r.result;
+      try{
+        const tx = db.transaction('state', 'readonly');
+        const q = tx.objectStore('state').get('stepE');
+        q.onsuccess = () => { db.close(); ok({ checked:true, rec: q.result === undefined ? null : q.result }); };
+        q.onerror = () => { db.close(); ok({ checked:false, why:'the record could not be read' }); };
+      }catch(e){ db.close(); ok({ checked:false, why:'the record could not be read' }); }
+    };
+  });
+}
+async function storageCheckReport(){
+  const rows = [];
+  for(const name of MOVE_ITEMS){
+    const text = readText(name);
+    if(text == null){ rows.push({ name, present:false }); continue; }
+    let list = null; try{ const p = JSON.parse(text); list = Array.isArray(p) ? p : null; }catch(e){}
+    rows.push({ name, present:true, chars: text.length, sha256: await sha256Hex(text), isList: !!list, trades: list ? list.length : null });
+  }
+  let used = 0, items = [];
+  try{ for(const k of Object.keys(localStorage)){ const n = k.length + (readText(k) || '').length; used += n; items.push([k, n]); } }catch(e){}
+  items.sort((a, b) => b[1] - a[1]);
+  const pre = retiredPreMayCount();
+  let olderCopy = 'could not be checked';
+  const st = await readStepERecordReadOnly();
+  if(!st.checked) olderCopy = 'not checked (' + st.why + ')';
+  else if(!st.rec) olderCopy = 'no journal update on this device';
+  else {
+    const txt = readText(RETIRED);
+    try{ olderCopy = txt == null ? 'the journal kept from before 8 Oct is not here'
+      : (await journalFingerprint(JSON.parse(txt))) === st.rec.rFp ? 'none seen since 8 Oct' : 'the journal kept from before 8 Oct has CHANGED since'; }
+    catch(e){ olderCopy = 'the journal kept from before 8 Oct could not be read'; }
+  }
+  return { rows, retiredPreMay: pre, olderCopy, frees: rows.reduce((n, r) => n + (r.present ? r.chars + r.name.length : 0), 0), used, items };
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
+(async () => {
+  const out = document.getElementById('out');
+  try{
+    const r = await storageCheckReport();
+    window.__report = r;
+    const kb = n => Math.round(n / 1024) + 'k';
+    out.innerHTML =
+      r.rows.map(x => x.present
+        ? `<div><span class="name">${esc(x.name)}</span>: ${kb(x.chars)}, ${x.isList ? x.trades + ' trades' : '<span class="warn">not a readable list</span>'}<div class="mono">${x.sha256}</div></div>`
+        : `<div><span class="name">${esc(x.name)}</span>: <span class="dim">not on this device</span></div>`).join('<div style="height:6px"></div>')
+      + `<div style="height:10px"></div><div>Moving them would free <b>${kb(r.frees)}</b> of the ${kb(r.used)} in use.</div>`
+      + `<div>Journal kept from before 8 Oct: ${r.retiredPreMay == null ? '<span class="warn">could not be read</span>' : r.retiredPreMay === 0 ? '<span class="ok">no trades before 1 May</span>' : `<span class="warn">${r.retiredPreMay} trade(s) before 1 May</span>`}</div>`
+      + `<div>Older copy of the app: ${r.olderCopy === 'none seen since 8 Oct' ? '<span class="ok">' + esc(r.olderCopy) + '</span>' : '<span class="warn">' + esc(r.olderCopy) + '</span>'}</div>`
+      + `<div style="height:10px"></div><div class="dim">Saved items, largest first: ${r.items.filter(i => i[1] >= 1024).map(i => esc(i[0]) + ' ' + kb(i[1])).join(' · ')}</div>`
+      + `<div style="height:10px"></div><div class="dim">Read at ${esc(new Date().toLocaleString())}. Nothing was changed.</div>`;
+  }catch(e){
+    out.textContent = 'The check could not finish (' + ((e && e.message) || e) + '). Nothing was changed.';
+  }
+})();
+</script>
+</body>
+</html>
