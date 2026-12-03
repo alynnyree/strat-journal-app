@@ -5662,6 +5662,24 @@ function renderDashboard(){
           <span>${label} — won ${b.wins} of ${b.count} (${Math.round(b.wins/b.count*100)}%)</span>
           <span><b>${fmtMoney(b.pnl)}</b> · ${fmtMoney(b.pnl/b.count)}/trade</span>
         </div>`;
+      // Did FTFC HOLD to the exit? (plan A, 3 Dec 2026). Only trades that
+      // had FTFC at entry, compared by what it was at the exit. A trade with
+      // no exit reading yet, or one not fully measured, is counted apart.
+      const heldAll = blank(), lostAll = blank();
+      let exitUnmeasured = 0;
+      judged.forEach(t => {
+        const st = alignmentOf(t);
+        if(st !== 'with' && st !== 'against') return;
+        const x = ftfcExitLine(t);
+        if(x && x.kind === 'held') add(heldAll, t);
+        else if(x && (x.kind === 'flipped' || x.kind === 'gone')) add(lostAll, t);
+        else exitUnmeasured++;
+      });
+      const exitBlock = (heldAll.count || lostAll.count) ? `
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-size:11px; color:var(--text-dim);">Trades that had FTFC when you got in:</div>
+        ${rowOf('FTFC still the same direction at your exit', heldAll, 'var(--bull)')}
+        ${rowOf('FTFC flipped or gone by your exit', lostAll, 'var(--amber)')}
+        ${exitUnmeasured ? `<div style="font-size:11px; color:var(--text-dim); margin-top:4px;">Not measured at your exit: ${exitUnmeasured} — not counted either side.</div>` : ''}` : '';
       av.innerHTML = `
         <div style="display:flex; justify-content:space-between; gap:10px; font-size:12.5px; color:var(--bull);">
           <span>✅ ${FTFC_STANCE.with} — won ${alignedAll.wins} of ${alignedAll.count} (${rateA}%)</span>
@@ -5671,8 +5689,9 @@ function renderDashboard(){
         ${rowOf('✕ ' + FTFC_STANCE.none, noneAll, 'var(--text-dim)')}
         ${rowOf('· ' + FTFC_STANCE.unknown, unknownAll, 'var(--text-dim)')}
         ${rowOf('· ' + FTFC_STANCE.unmeasured, unmeasuredAll, 'var(--text-dim)')}
+        ${exitBlock}
         <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-size:12.5px; color:${gap>0?'var(--bull)':(Math.abs(gap)<1?'var(--text-dim)':'var(--bear)')};">${verdict}</div>
-        <div style="margin-top:6px; font-size:11px; color:var(--text-dim);">Each line is its own group's win rate — how many of THOSE trades won — so they are not shares of anything and do not add up to 100%. Compared per trade, not as totals — you may have taken far more of one than the other. Counted on ${judged.length} of your ${trades.length} trade${trades.length===1?'':'s'}${notSettled ? ` — ${notSettled} left out because ${notSettled===1?'it has':'they have'} no after-fee figure yet` : ''}. Each timeframe is read at the minute you entered, from real price data.</div>`;
+        <div style="margin-top:6px; font-size:11px; color:var(--text-dim);">Each line is its own group's win rate — how many of THOSE trades won — so they are not shares of anything and do not add up to 100%. Compared per trade, not as totals — you may have taken far more of one than the other. Counted on ${judged.length} of your ${trades.length} trade${trades.length===1?'':'s'}${notSettled ? ` — ${notSettled} left out because ${notSettled===1?'it has':'they have'} no after-fee figure yet` : ''}. Each timeframe is read at the minute you entered, from real price data${exitBlock ? ', and again at the minute you sold. The exit lines compare those two moments only: a flip and back in between does not show' : ''}.</div>`;
     }
   }
 
@@ -5804,6 +5823,36 @@ function alignmentOf(t){
   const bullish = t.ftfcDirection === 'bull';
   const long = String(t.dir).toLowerCase() === 'long';
   return bullish === long ? 'with' : 'against';
+}
+// FTFC AT YOUR EXIT -- his wording (3 Dec 2026: "FTFC was still in the
+// same direction at your exit point, etc"), compared with the reading at
+// ENTRY. Answers { before, dir, after, kind } or null (not read yet: nothing
+// shown). A reading with part of its data missing is "not measured", never
+// "no FTFC" (the same rule as alignmentOf).
+function ftfcExitLine(t){
+  if(!t || t.optExit == null) return null;
+  if(!t.exitTime) return { before: 'At your exit: not measured — Schwab did not record when you sold', kind: 'unmeasured' };
+  const x = t.ftfcExit;
+  if(!x || !x.timeframes) return null;
+  const tf = x.timeframes;
+  if(!x.confirmed){
+    if(!FTFC_INTRADAY.concat(FTFC_HIGHER).some(k => tf[k])) return { before: 'At your exit: not measured — no price data for that moment', kind: 'unmeasured' };
+    if(FTFC_INTRADAY.every(k => !tf[k]) || FTFC_HIGHER.some(k => !tf[k])) return { before: 'At your exit: not measured — part of the data was missing', kind: 'unmeasured' };
+  }
+  const d = x.confirmed && (x.direction === 'bull' || x.direction === 'bear') ? x.direction : null;
+  if(x.confirmed && !d) return { before: 'At your exit: not measured — part of the data was missing', kind: 'unmeasured' };
+  const entry = alignmentOf(t);
+  const entryDir = t.ftfcConfirmed && (t.ftfcDirection === 'bull' || t.ftfcDirection === 'bear') ? t.ftfcDirection : null;
+  if(entryDir && (entry === 'with' || entry === 'against')){
+    if(!d) return { before: 'At your exit: there was no longer FTFC', kind: 'gone' };
+    return d === entryDir
+      ? { before: 'At your exit: FTFC was still ', dir: d, after: ' — the same direction as when you got in', kind: 'held' }
+      : { before: 'At your exit: FTFC had flipped to ', dir: d, after: ' — the opposite of when you got in', kind: 'flipped' };
+  }
+  if(entry === 'none') return d ? { before: 'At your exit: FTFC had formed, ', dir: d, kind: 'formed' } : { before: 'At your exit: still no FTFC', kind: 'none' };
+  // The entry reading itself was not fully measured (or its direction was
+  // never recorded): nothing to compare with, so only the exit is stated.
+  return d ? { before: 'At your exit: FTFC was ', dir: d, kind: 'exitOnly' } : { before: 'At your exit: no FTFC', kind: 'exitOnly' };
 }
 function ftfcDirectionWord(t){
   if(!t || !t.ftfcDirection) return null;
@@ -6023,6 +6072,11 @@ function renderJournal(){
         : `<span class="badge open">FTFC not measured yet</span>`;
     } else {
       ftfcBadge = `<span class="badge open">FTFC ${t.ftfcRun||0}/4 — timeframes did not agree</span>`;
+    }
+    const exitLine = ftfcExitLine(t);
+    if(exitLine){
+      const word = exitLine.dir ? `<span style="color:${exitLine.dir === 'bull' ? 'var(--bull)' : 'var(--bear)'}; font-weight:700;">${exitLine.dir === 'bull' ? 'bullish' : 'bearish'}</span>` : '';
+      ftfcBadge += `<span class="badge" style="background:var(--panel); color:var(--text-dim); border:1px solid var(--border);">${escapeHtml(exitLine.before)}${word}${escapeHtml(exitLine.after || '')}</span>`;
     }
     // His own toggle first. If he has not answered, the AI's own reading
     // is shown and marked as such -- never dressed up as his answer.
@@ -10391,7 +10445,9 @@ const REBUILD_COOLDOWN_MS = 12 * 60 * 60 * 1000;  // never more than twice a day
 const MAX_AUTO_REBUILDS = 3;                       // then stop, rather than loop for ever
 const REBUILD_SHARE = 0.25;                        // a quarter of trades short is worth a rebuild
 
-const REMEASURE_GEN = 2;
+// 3 (3 Dec 2026): the service now also reads the timeframes at the EXIT
+// (ftfcExit). One fresh catch-up so the trades already on file get it.
+const REMEASURE_GEN = 3;
 function rebuildHistory(){
   try{ return JSON.parse(localStorage.getItem(AUTO_REBUILD_KEY) || '{}'); }
   catch(e){ return {}; }
@@ -11672,6 +11728,8 @@ async function autoImportPendingTrades(url, pending){
       stop: null, rrPlanned: null, // requires the trader's own risk plan — not derivable from Schwab data
       ftfc: t.ftfc || {}, ftfcRun: t.ftfcRun||0, ftfcConfirmed: !!t.ftfcConfirmed,
       ftfcDirection: t.ftfcDirection||null, ftfcTimeframesInRun: t.ftfcTimeframesInRun||[],
+      // The same reading at the SALE (plan A, 3 Dec 2026), beside the entry one.
+      ftfcExit: t.ftfcExit && t.ftfcExit.timeframes ? t.ftfcExit : null,
       replayData: t.replayData || null,
       // Why there is no chart to replay, in the server's own words. A blank
       // with no reason is the dead end that cost three rounds of guessing.
@@ -12008,6 +12066,14 @@ function refreshTradeFacts(saved, fresh){
     if(fresh.ftfc && Object.keys(fresh.ftfc).length && !sameMap){ saved.ftfc = fresh.ftfc; changed = true; }
     const sameRun = JSON.stringify(saved.ftfcTimeframesInRun || []) === JSON.stringify(fresh.ftfcTimeframesInRun || []);
     if((fresh.ftfcTimeframesInRun||[]).length && !sameRun){ saved.ftfcTimeframesInRun = fresh.ftfcTimeframesInRun; changed = true; }
+  }
+
+  // FTFC AT THE EXIT (plan A, 3 Dec 2026): taken once, like the entry
+  // reading -- written when there is none yet, or when the rule itself was
+  // corrected (a higher ruleVersion), never over one he set by hand.
+  if(fresh.ftfcExit && fresh.ftfcExit.timeframes && !his(saved, 'ftfcExit')){
+    const had = saved.ftfcExit;
+    if(!had || Number(had.ruleVersion || 0) < Number(fresh.ftfcExit.ruleVersion || 0)){ saved.ftfcExit = fresh.ftfcExit; changed = true; }
   }
 
   if(fresh.replayData && !saved.replayData){ saved.replayData = fresh.replayData; changed = true; }
