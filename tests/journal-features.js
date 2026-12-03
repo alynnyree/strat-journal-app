@@ -191,7 +191,10 @@ const J = [
   {
     const { p, ctx } = await open();
     const r = await p.evaluate(() => { localStorage.setItem(AUTO_REBUILD_KEY, JSON.stringify({ lastAt: Date.now() - 86400000, attempts: 3, forVersion: FTFC_RULE_VERSION })); return { gen: REMEASURE_GEN, hist: rebuildHistory() }; });
-    check('M1 three tries spent under the old data source still allow one fresh try now', r.gen === 2 && !r.hist.gen);
+    // Any generation above the one the spent tries were made under (none
+    // recorded = 1) is a new reason and gets one fresh try. Raised to 3 on
+    // 3 Dec 2026 for the exit reading; the rule, not the number, is checked.
+    check('M1 three tries spent under the old data source still allow one fresh try now', r.gen > 1 && !r.hist.gen && Number(r.hist.gen || 1) !== r.gen);
     await ctx.close();
   }
 
