@@ -1669,6 +1669,10 @@ function queueSyncChanges(oldText, newList){
     const keys = o ? Object.keys(Object.assign({}, o, t)).filter(k => JSON.stringify(o[k]) !== JSON.stringify(t[k])) : Object.keys(t);
     const fields = syncFieldsOf(t, keys);
     if(!o) fields.id = t.id;
+    // Every change names the trade's two broker fills as well as its id, so
+    // a device holding the same trade under its own id still finds it
+    // (Gemini 2026-12-03-34).
+    if(Object.keys(fields).length && fillPair(t)) fields.fills = t.fills;
     if(Object.keys(fields).length) entries.push(...syncEntriesFor('put', id, fields, Object.keys(t.userSet || {}).filter(k => t.userSet[k])));
   }
   for(const [id] of before) if(!after.has(id)) entries.push(...syncEntriesFor('remove', id));
@@ -1680,24 +1684,30 @@ const blankVal = v => v == null || v === '' || (Array.isArray(v) && !v.length) |
 const fillPair = t => Array.isArray(t && t.fills) && t.fills.length >= 2 ? String(t.fills[0]) + '+' + String(t.fills[1]) : null;
 // Pure: the journal and the entries in, the journal after them out, with
 // what was added, changed, removed and kept apart. `pending` maps
-// tradeId -> Set of fields changed here and not yet sent.
-function applySyncEntries(list, entries, pending){
+// tradeId -> Set of fields changed here and not yet sent. `aliases` maps
+// another device's id for a trade to this device's id for the same trade
+// (found once by its fill pair, then kept), so a later change or removal
+// that names only the other device's id still lands (Gemini 2026-12-03-34).
+function applySyncEntries(list, entries, pending, aliases){
   const out = list.slice();
+  const alias = Object.assign({}, aliases || {});
   const byId = new Map(out.map((t, i) => [String(t && t.id), i]));
   const byPair = new Map();
   out.forEach((t, i) => { const p = fillPair(t); if(p) byPair.set(p, i); });
   const res = { added: 0, changed: 0, removed: 0, conflicts: [], orphans: 0 };
   const touched = new Set();
+  const find = tid => { let i = byId.get(tid); if(i == null && alias[tid] != null) i = byId.get(String(alias[tid])); return i; };
   for(const e of entries){
     const tid = String(e.tradeId);
     if(e.kind === 'remove'){
-      const i = byId.get(tid);
-      if(i != null && out[i]){ out[i] = null; byId.delete(tid); res.removed++; }
+      const i = find(tid);
+      if(i != null && out[i]){ const p = fillPair(out[i]); byId.delete(String(out[i].id)); if(p) byPair.delete(p); out[i] = null; res.removed++; }
       continue;
     }
     const f = e.fields || {};
-    let i = byId.get(tid);
+    let i = find(tid);
     if(i == null){ const p = fillPair(f); if(p && byPair.has(p)) i = byPair.get(p); }
+    if(i != null && out[i] && String(out[i].id) !== tid) alias[tid] = String(out[i].id);
     if(i == null || !out[i]){
       if(f.id == null){ res.orphans++; continue; }       // a change for a trade this device never had
       const t = Object.assign({}, f);
@@ -1736,6 +1746,7 @@ function applySyncEntries(list, entries, pending){
     if(did){ out[i] = t; if(!touched.has(i)){ touched.add(i); res.changed++; } }
   }
   res.list = out.filter(Boolean);
+  res.aliases = alias;
   return res;
 }
 function syncPendingMap(){
@@ -1785,7 +1796,7 @@ async function syncPull({ dryRun } = {}){
     if(r.body.next === after || !(r.body.entries || []).length) break;
     after = r.body.next;
   }
-  const res = applySyncEntries(loadTrades(), entries, syncPendingMap());
+  const res = applySyncEntries(loadTrades(), entries, syncPendingMap(), s.aliases || {});
   if(dryRun) return Object.assign({ ok: true, entries: entries.length, next: after }, res);
   if(res.added || res.changed || res.removed){
     syncApplying = true;
@@ -1794,7 +1805,7 @@ async function syncPull({ dryRun } = {}){
     if(!w.ok) return { ok: false, why: 'the changes from your other devices could not be saved: ' + w.reason };
   }
   noteSyncConflicts(res.conflicts);
-  const t = readSync(); t.lastSeq = after; t.lastPullAt = Date.now(); t.lastResult = { added: res.added, changed: res.changed, removed: res.removed, conflicts: res.conflicts.length, orphans: res.orphans }; writeSync(t);
+  const t = readSync(); t.aliases = res.aliases; t.lastSeq = after; t.lastPullAt = Date.now(); t.lastResult = { added: res.added, changed: res.changed, removed: res.removed, conflicts: res.conflicts.length, orphans: res.orphans }; writeSync(t);
   if(res.added || res.changed || res.removed){ try{ renderJournal(); fxRenderHome(); }catch(e){} }
   return Object.assign({ ok: true, entries: entries.length }, res);
 }

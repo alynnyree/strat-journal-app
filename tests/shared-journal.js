@@ -14,7 +14,9 @@
 //    one from the other device; the value it replaces is kept apart;
 //  - a removal on one device removes it on the other;
 //  - applying the other device's changes sends nothing back and logs nothing
-//    twice; a device with it off sends and reads nothing.
+//    twice; a device with it off sends and reads nothing;
+//  - a trade both devices hold under their own ids: later notes and removals
+//    land both ways (Gemini 2026-12-03-34).
 const { launch, serve } = require('./browser.js');
 
 (async () => {
@@ -144,11 +146,35 @@ const { launch, serve } = require('./browser.js');
   check('P2 once sent it comes later in the list, so it wins on both devices', ph.find(t => t.id === 'b-phone').notes === 'mac second' && (await journal(mac)).find(t => (t.fills || []).join() === '3,4').notes === 'mac second');
   check('P3 the note it replaced is kept apart on the phone, never dropped', (await phone.p.evaluate(() => readSyncConflicts())).some(c => c.kind === 'replaced' && c.replaced === 'phone second'));
 
+  // Gemini 2026-12-03-34: the same trade got in on BOTH devices under their
+  // own ids (a-phone / a-mac). A later note on one must land on the other.
+  await phone.p.evaluate(() => { const l = loadTrades(); const t = l.find(x => x.id === 'a-phone'); t.notes = 'phone later'; saveTrades(l); return runSync(true); });
+  await mac.p.evaluate(() => runSync(true));
+  m = await journal(mac);
+  check('G1 a later note on the phone reaches the MacBook\'s own copy of the same trade (different ids, same fill pair)', m.find(t => t.id === 'a-mac').notes === 'phone later', m.find(t => t.id === 'a-mac'));
+  await mac.p.evaluate(() => { const l = loadTrades(); const t = l.find(x => x.id === 'a-mac'); t.notes = 'mac later'; t.userSet = Object.assign({}, t.userSet || {}, { notes: true }); saveTrades(l); return runSync(true); });
+  await phone.p.evaluate(() => runSync(true));
+  check('G2 and the other way: a later note on the MacBook reaches the phone\'s copy', (await journal(phone)).find(t => t.id === 'a-phone').notes === 'mac later');
+  const g3 = await phone.p.evaluate(() => {
+    const local = [{ id: 'x', fills: ['1', '2'], notes: '' }];
+    const bare = [{ kind: 'put', tradeId: 'y', fields: { notes: 'n' }, his: ['notes'] }];
+    return { withAlias: applySyncEntries(local, bare, new Map(), { y: 'x' }), without: applySyncEntries(local, bare, new Map(), {}),
+      learned: applySyncEntries(local, [{ kind: 'put', tradeId: 'y', fields: { id: 'y', fills: ['1', '2'] } }], new Map(), {}).aliases };
+  });
+  check('G3 a change naming only the other device\'s id lands through the kept link; the link is learned from the fill pair',
+    g3.withAlias.list[0].notes === 'n' && g3.withAlias.orphans === 0 && g3.without.orphans === 1 && g3.learned.y === 'x', g3);
+  check('G4 the link is kept on the device between reads', (await mac.p.evaluate(() => readSync().aliases || {}))['a-phone'] === 'a-mac' && (await phone.p.evaluate(() => readSync().aliases || {}))['a-mac'] === 'a-phone');
+
   // A removal on one device removes it on the other.
   await phone.p.evaluate(() => { saveTrades(loadTrades().filter(t => t.id !== 'c-typed')); return runSync(true); });
   await mac.p.evaluate(() => runSync(true));
   m = await journal(mac);
   check('R1 removed on the phone, removed on the MacBook', !m.some(t => t.id === 'c-typed') && m.length === 3, m.map(t => t.id));
+
+  await mac.p.evaluate(() => { saveTrades(loadTrades().filter(t => t.id !== 'a-mac')); return runSync(true); });
+  await phone.p.evaluate(() => runSync(true));
+  ph = await journal(phone);
+  check('G5 removed on the MacBook under its own id, removed on the phone under the phone\'s id', !ph.some(t => t.id === 'a-phone') && ph.length === 2, ph.map(t => t.id));
 
   check('L1 the Checks line phrase: "same on all your devices"', (await mac.p.evaluate(() => syncLinePart())) === ' · same on all your devices');
   await phone.p.evaluate(() => { localStorage.setItem('strat_sync_outbox', JSON.stringify([{ id: 'x' }, { id: 'y' }])); });
