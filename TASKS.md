@@ -177,7 +177,8 @@ setup; #6 waits on the Pi. Both additional features built.**
 - **One journal on all his devices** (his "I approve the shared journal
   plan"; Gemini BLOCK 34 fixed, PASS 36; service #106, app #199). OFF until
   he taps Test run, then Turn on, behind Details on the Checks page, on
-  each device. Export first.
+  each device. Export first. His devices (6 Dec): the iPhone and a slow HP Stream
+  laptop; the MacBook is gone.
 
 **BUILD COMPLETE (3 Dec 2026), except #6:** the chart camera waits for the
 Raspberry Pi. Not yet proven on his phone: the pop-up on a real purchase,
