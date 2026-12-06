@@ -167,6 +167,24 @@ to date every 4 hours.
 **Score: six of seven core bullets done; #5 built, waiting on his phone
 setup; #6 waits on the Pi. Both additional features built.**
 
+**Added after the list, all live by 3 Dec 2026:**
+- **Did FTFC still hold at my exit** (his words; published on "I authorize
+  publishing FTFC at exit"; service #105, app #198): the same thirteen
+  timeframes read at the sale, on the card in his wording, and on the
+  alignment card.
+- **"FTFC not fully measured"** (his "OK the not fully measured wording";
+  app #197): a trade is "no FTFC" only when its timeframes were read.
+- **One journal on all his devices** (his "I approve the shared journal
+  plan"; Gemini BLOCK 34 fixed, PASS 36; service #106, app #199). OFF until
+  he taps Test run, then Turn on, behind Details on the Checks page, on
+  each device. Export first. His devices (6 Dec): the iPhone and a slow HP Stream
+  laptop; the MacBook is gone.
+
+**BUILD COMPLETE (3 Dec 2026), except #6:** the chart camera waits for the
+Raspberry Pi. Not yet proven on his phone: the pop-up on a real purchase,
+the exit readings filling in, the eight features on his screen, and the
+shared journal once he turns it on.
+
 ### Where each bullet stands (2026-09-09, corrected) -- HISTORY, superseded above
 
 Kept HERE rather than in a message, so the check-ins read from a record

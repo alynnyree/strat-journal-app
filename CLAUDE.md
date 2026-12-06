@@ -335,6 +335,12 @@ He primarily uses the app on an **iPhone in Safari**. He has a MacBook Pro
 the app itself is used on the phone. Anything that only works on desktop is
 not a fix.
 
+**CORRECTED 6 Dec 2026 (his words): he no longer has the MacBook and
+probably never will again.** His only computer is a slow **HP Stream
+laptop**, which he sometimes uses to watch charts while the market is open.
+Never tell him to do anything on a MacBook. Anything meant for his laptop
+must run on a slow, low-memory machine.
+
 ## Working rules (these matter — they came from real failures)
 
 1. **Verify before reporting.** Do not say something works until you have
